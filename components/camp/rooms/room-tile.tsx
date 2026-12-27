@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { MessageSquare, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, ArrowRightLeft, UserCheck, ExternalLink, Lock, Unlock } from 'lucide-react'
+import { useId, useState } from 'react'
+import { MessageSquare, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, ArrowRightLeft, UserCheck, ExternalLink, Lock, Unlock, ChevronDown } from 'lucide-react'
 import type { CampRegistration, CampRoom } from '@/lib/types'
 import { displayName, genderLabel } from '@/lib/camp/rooms-board'
+import { availableRoomBeds } from '@/lib/camp/room-capacity'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Meter } from '@/components/ui/meter'
@@ -32,16 +34,13 @@ export function GenderChip({ gender, className }: { gender?: string | null; clas
   )
 }
 
-/**
- * One room on the board: beds used, who is in it (each bed a row), empty beds you can
- * click to add people, and the room's actions in one menu.
- */
 export function RoomTile({
   room,
   occupants,
+  used,
   yearId,
   busy,
-  highlight,
+  canManage,
   onAddPeople,
   onRemove,
   onMove,
@@ -53,143 +52,169 @@ export function RoomTile({
 }: {
   room: CampRoom
   occupants: CampRegistration[]
+  used: number
   yearId: string
   busy?: boolean
-  /** Dim rooms that don't match the person being placed. */
-  highlight?: 'fit' | 'nofit' | null
+  canManage: boolean
   onAddPeople: () => void
   onRemove: (reg: CampRegistration) => void
   onMove: (reg: CampRegistration) => void
   onSetLeader: (reg: CampRegistration | null) => void
   onEdit: () => void
-  onToggleLock?: () => void
+  onToggleLock: () => void
   onDelete: () => void
-  onSms: () => void
+  onSms?: () => void
 }) {
-  const used = occupants.length
-  const free = Math.max(0, room.capacity - used)
-  const full = free === 0
-  const leaderId = room.room_leader_id ?? null
+  const [expanded, setExpanded] = useState(false)
+  const rosterId = useId()
+  const available = availableRoomBeds(room, used)
+  const overCapacity = used > room.capacity
+  const full = used >= room.capacity
+  const held = room.is_locked ? Math.max(0, room.capacity - used) : 0
+  const cancelled = used - occupants.length
+  const leader = occupants.find((reg) => reg.id === room.room_leader_id)
 
   return (
     <article
-      className={cn(
-        'dashboard-panel flex flex-col p-3.5 transition-opacity',
-        highlight === 'nofit' && 'opacity-50',
-        busy && 'pointer-events-none opacity-70'
-      )}
-      aria-label={`${room.name}, ${used} of ${room.capacity} beds${room.is_locked ? ', locked' : ''}`}
+      className={cn('dashboard-panel flex min-w-0 flex-col overflow-hidden', busy && 'opacity-70')}
+      aria-label={`${room.name}, ${used} of ${room.capacity} beds taken${room.is_locked ? ', locked' : ''}`}
       aria-busy={busy}
     >
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-[15px] font-semibold text-neutral-900 dark:text-white">{room.name}</h3>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <GenderChip gender={room.gender} />
-            {room.is_locked ? (
-              <Badge variant="warning" className="px-1.5 py-0">
-                <Lock className="h-3 w-3" aria-hidden /> Locked
-              </Badge>
-            ) : null}
-            <span className={cn('text-xs tabular-nums', full ? 'font-medium text-amber-700 dark:text-amber-300' : 'text-neutral-500 dark:text-neutral-400')}>
-              {full ? 'Full' : `${free} free`} · {used}/{room.capacity}
+      <div className="space-y-3.5 px-4 pb-3.5 pt-4">
+        <header className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1.5">
+            <h3 className="app-card-title truncate" title={room.name}>{room.name}</h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <GenderChip gender={room.gender} />
+              {room.is_locked ? (
+                <Badge variant="warning" className="px-1.5 py-0">
+                  <Lock className="h-3 w-3" aria-hidden /> Locked
+                </Badge>
+              ) : null}
+              {overCapacity ? <Badge variant="danger" className="px-1.5 py-0">Over capacity</Badge>
+                : full ? <Badge variant="secondary" className="px-1.5 py-0">Full</Badge> : null}
+            </div>
+          </div>
+          {canManage || onSms ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="-mr-1 -mt-1 h-10 w-10 shrink-0" disabled={busy} aria-label={`${room.name} actions`}>
+                  <MoreHorizontal className="h-4 w-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                {canManage ? (
+                  <>
+                    <DropdownMenuItem className="min-h-10 gap-2" onSelect={onToggleLock}>
+                      {room.is_locked ? <Unlock className="h-4 w-4" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
+                      {room.is_locked ? 'Unlock room' : 'Lock room'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-10 gap-2" onSelect={onEdit}>
+                      <Pencil className="h-4 w-4" aria-hidden /> Edit room
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {onSms ? (
+                  <DropdownMenuItem className="min-h-10 gap-2" disabled={occupants.length === 0} onSelect={onSms}>
+                    <MessageSquare className="h-4 w-4" aria-hidden /> Text room details
+                  </DropdownMenuItem>
+                ) : null}
+                {canManage ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="min-h-10 gap-2 text-red-600 focus:text-red-700 dark:text-red-400" disabled={room.is_locked} onSelect={onDelete}>
+                      <Trash2 className="h-4 w-4" aria-hidden /> Delete room
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </header>
+
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs tabular-nums">
+            <span className="font-medium">{used} of {room.capacity} beds taken</span>
+            <span className={available ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground'}>
+              {held ? `${held} held by lock` : available > 0 ? `${available} available` : null}
             </span>
           </div>
+          <Meter
+            className="h-1.5"
+            value={Math.min(used, room.capacity)}
+            max={room.capacity}
+            tone={overCapacity ? 'danger' : room.is_locked ? 'neutral' : 'brand'}
+            label={`Beds taken in ${room.name}`}
+          />
+          {cancelled > 0 ? <p className="text-xs text-muted-foreground">{cancelled} tied to cancelled {cancelled === 1 ? 'registration' : 'registrations'}</p> : null}
+          {leader ? (
+            <p className="truncate text-xs text-muted-foreground" title={displayName(leader)}>Leader · {displayName(leader)}</p>
+          ) : null}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="-mr-1.5 -mt-1 h-9 w-9 shrink-0" disabled={busy} aria-label={`${room.name} actions`}>
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem className="min-h-10 gap-2" onSelect={onEdit}>
-              <Pencil className="h-4 w-4" /> Edit room
-            </DropdownMenuItem>
-            {onToggleLock ? (
-              <DropdownMenuItem className="min-h-10 gap-2" onSelect={onToggleLock}>
-                {room.is_locked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                {room.is_locked ? 'Unlock room' : 'Lock room'}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem className="min-h-10 gap-2" disabled={used === 0} onSelect={onSms}>
-              <MessageSquare className="h-4 w-4" /> Text room details
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="min-h-10 gap-2 text-red-600 focus:text-red-700 dark:text-red-400" disabled={room.is_locked} onSelect={onDelete}>
-              <Trash2 className="h-4 w-4" /> Delete room
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+      </div>
 
-      <Meter
-        className="mt-2.5 h-1.5"
-        value={used}
-        max={room.capacity}
-        tone={full ? 'warning' : 'brand'}
-        label={`${room.name} beds filled`}
-      />
+      <div className="mt-auto flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-1 border-t border-card-edge px-3 py-1.5">
+        {occupants.length ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-9 gap-1.5 px-2"
+            aria-label={`Roster for ${room.name}`}
+            aria-expanded={expanded}
+            aria-controls={rosterId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            Roster ({occupants.length})
+            <ChevronDown className={cn('h-4 w-4 motion-safe:transition-transform', expanded && 'rotate-180')} aria-hidden />
+          </Button>
+        ) : <span className="px-2 py-2 text-xs text-muted-foreground">No campers assigned</span>}
+        {available > 0 && canManage ? (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onAddPeople} className="min-h-9 gap-1.5 px-2 text-brand-700 dark:text-brand-300">
+            <Plus className="h-4 w-4" aria-hidden /> Add people
+          </Button>
+        ) : null}
+      </div>
 
-      <ul className="mt-3 space-y-1">
-        {occupants.map((reg) => {
+      {room.notes ? <p className="truncate border-t border-card-edge px-4 py-2 text-xs text-muted-foreground" title={room.notes}>{room.notes}</p> : null}
+
+      <ul id={rosterId} hidden={!expanded || !occupants.length} className="border-t border-card-edge px-2 py-2">
+        {expanded ? occupants.map((reg) => {
           const name = displayName(reg)
-          const isLeader = reg.id === leaderId
+          const isLeader = reg.id === leader?.id
           return (
             <li key={reg.id}>
-              <DropdownMenu>
-                <DropdownMenuTrigger disabled={busy} className="group flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:hover:bg-white/[0.06]">
-                  <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-200">{name}</span>
-                  {isLeader ? (
-                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[11px] font-medium">
-                      Leader
-                    </Badge>
-                  ) : null}
-                  {reg.status === 'checked_in' ? (
-                    <span className="shrink-0 text-[11px] text-emerald-700 dark:text-emerald-400">In</span>
-                  ) : null}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-56">
-                  <DropdownMenuLabel className="truncate text-xs font-normal text-neutral-500 dark:text-neutral-400">
-                    {name}
-                    {reg.sex ? ` · ${reg.sex}` : ''}
-                  </DropdownMenuLabel>
-                  <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onSetLeader(isLeader ? null : reg)}>
-                    <UserCheck className="h-4 w-4" /> {isLeader ? 'Remove as room leader' : 'Make room leader'}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onMove(reg)}>
-                    <ArrowRightLeft className="h-4 w-4" /> Move to another room
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="min-h-10 gap-2">
-                    <Link href={`/admin/camp-meeting/registrations/${reg.id}?year=${yearId}`}>
-                      <ExternalLink className="h-4 w-4" /> Open registration
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onRemove(reg)}>
-                    <UserMinus className="h-4 w-4" /> Take out of room
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {canManage ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger disabled={busy} className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {isLeader ? <Badge variant="secondary" className="shrink-0 px-1.5 py-0">Leader</Badge> : null}
+                    {reg.status === 'checked_in' ? <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-300">Arrived</span> : null}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-56">
+                    <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{name}</DropdownMenuLabel>
+                    <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onSetLeader(isLeader ? null : reg)}>
+                      <UserCheck className="h-4 w-4" aria-hidden /> {isLeader ? 'Remove as room leader' : 'Make room leader'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onMove(reg)}>
+                      <ArrowRightLeft className="h-4 w-4" aria-hidden /> Move to another room
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild className="min-h-10 gap-2">
+                      <Link href={`/admin/camp-meeting/registrations/${reg.id}?year=${yearId}`}>
+                        <ExternalLink className="h-4 w-4" aria-hidden /> Open registration
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onRemove(reg)}>
+                      <UserMinus className="h-4 w-4" aria-hidden /> Take out of room
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : <p className="truncate px-2 py-2 text-sm">{name}</p>}
             </li>
           )
-        })}
-        {free > 0 && !room.is_locked ? (
-          <li>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onAddPeople}
-              className="flex min-h-9 w-full items-center gap-2 rounded-md border border-dashed border-neutral-300 px-2 py-1 text-sm text-neutral-500 hover:border-brand-400 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-white/15 dark:text-neutral-400 dark:hover:border-brand-400/60 dark:hover:text-brand-300"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden />
-              {free === 1 ? 'Add 1 person' : `Add people (${free} beds free)`}
-            </button>
-          </li>
-        ) : null}
+        }) : null}
       </ul>
-
-      {room.notes ? <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">{room.notes}</p> : null}
     </article>
   )
 }

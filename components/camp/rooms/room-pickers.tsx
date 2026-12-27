@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Lock, Search } from 'lucide-react'
 import type { CampRegistration, CampRoom } from '@/lib/types'
-import { displayName, genderLabel, personMatches, rankRoomsFor, roomMatches } from '@/lib/camp/rooms-board'
+import { displayName, genderLabel, personMatches, rankRoomsFor, roomAcceptsCamper, roomMatches } from '@/lib/camp/rooms-board'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -35,6 +35,7 @@ export function PickRoomDialog({
   rooms,
   occupancy,
   onPick,
+  onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -42,6 +43,7 @@ export function PickRoomDialog({
   rooms: CampRoom[]
   occupancy: ReadonlyMap<string, number>
   onPick: (roomId: string) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [query, setQuery] = useState('')
   useEffect(() => {
@@ -52,23 +54,16 @@ export function PickRoomDialog({
     const sexes = new Set(people.map((p) => p.sex).filter(Boolean))
     return sexes.size === 1 ? { sex: Array.from(sexes)[0] as CampRegistration['sex'] } : null
   }, [people])
-  // People already in a room free their bed when they move.
-  const leaving = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const p of people) if (p.room_id) m.set(p.room_id, (m.get(p.room_id) ?? 0) + 1)
-    return m
-  }, [people])
-
   const ranked = useMemo(
     () => rankRoomsFor(rooms.filter((r) => roomMatches(r, query)), occupancy, single),
     [rooms, query, occupancy, single]
   )
   const title = people.length === 1 ? `Room for ${displayName(people[0]!)}` : `Room for ${people.length} people`
-  const lockedRoom = rooms.find((room) => room.is_locked && leaving.has(room.id))
+  const lockedRoom = rooms.find((room) => room.is_locked && people.some((person) => person.room_id === room.id))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88dvh] max-w-md flex-col gap-3">
+      <DialogContent className="flex max-h-[88dvh] max-w-md flex-col gap-3" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -83,13 +78,12 @@ export function PickRoomDialog({
             <li className="py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">No rooms match.</li>
           ) : (
             ranked.map(({ room, occupied }) => {
-              const sameRoom = people.length > 0 && people.every((p) => p.room_id === room.id)
-              const free = room.capacity - occupied + (leaving.get(room.id) ?? 0)
-              const enough = free >= people.filter((p) => p.room_id !== room.id).length
-              const wrongGender = Boolean(
-                room.gender && room.gender !== 'Mixed' && people.some((p) => p.sex && p.sex !== room.gender)
-              )
-              const disabled = sameRoom || !enough || room.is_locked || Boolean(lockedRoom)
+              const moving = people.filter((person) => person.room_id !== room.id)
+              const sameRoom = moving.length === 0
+              const free = Math.max(0, room.capacity - occupied)
+              const enough = free >= moving.length
+              const wrongGender = moving.some((person) => !roomAcceptsCamper(room, person))
+              const disabled = sameRoom || !enough || wrongGender || room.is_locked || Boolean(lockedRoom)
               return (
                 <li key={room.id}>
                   <button
@@ -108,11 +102,9 @@ export function PickRoomDialog({
                       </span>
                       <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
                         {room.building ? `${room.building} · ` : ''}
-                        {room.is_locked ? 'Locked' : sameRoom ? 'Already here' : !enough ? `Not enough beds (${Math.max(0, free)} free)` : `${free} of ${room.capacity} beds free`}
+                        {room.is_locked ? 'Locked' : sameRoom ? 'Already here' : wrongGender ? `For ${genderLabel(room.gender).toLowerCase()} only`
+                          : !enough ? `Needs ${moving.length} beds · ${free} available` : `${free} of ${room.capacity} beds available`}
                       </span>
-                      {wrongGender && !disabled ? (
-                        <span className="block text-xs text-amber-700 dark:text-amber-300">This is a {genderLabel(room.gender).toLowerCase()}&apos;s room</span>
-                      ) : null}
                     </span>
                     <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
                       {occupied}/{room.capacity}
@@ -137,6 +129,7 @@ export function AddPeopleDialog({
   people,
   roomsById,
   onAdd,
+  onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -146,6 +139,7 @@ export function AddPeopleDialog({
   people: CampRegistration[]
   roomsById: ReadonlyMap<string, CampRoom>
   onAdd: (registrationIds: string[]) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'unassigned' | 'all'>('unassigned')
@@ -161,19 +155,18 @@ export function AddPeopleDialog({
   const list = useMemo(() => {
     if (!room) return []
     const rows = people.filter(
-      (p) => p.room_id !== room.id && (scope === 'all' || !p.room_id) && personMatches(p, query)
+      (p) => p.room_id !== room.id && (scope === 'all' || !p.room_id || !roomsById.has(p.room_id)) && personMatches(p, query)
     )
-    const fits = (p: CampRegistration) => !room.gender || room.gender === 'Mixed' || !p.sex || p.sex === room.gender
     return rows
-      .sort((a, b) => Number(fits(b)) - Number(fits(a)) || displayName(a).localeCompare(displayName(b)))
+      .sort((a, b) => Number(roomAcceptsCamper(room, b)) - Number(roomAcceptsCamper(room, a)) || displayName(a).localeCompare(displayName(b)))
       .slice(0, 150)
-  }, [people, room, scope, query])
+  }, [people, room, roomsById, scope, query])
 
   if (!room) return null
   const full = picked.length >= freeBeds
   const canAdd = !room.is_locked && picked.length > 0 && picked.length <= freeBeds && picked.every((id) => {
     const person = people.find((p) => p.id === id)
-    return person && !(person.room_id && roomsById.get(person.room_id)?.is_locked)
+    return person && roomAcceptsCamper(room, person) && !(person.room_id && roomsById.get(person.room_id)?.is_locked)
   })
 
   function toggle(id: string) {
@@ -182,7 +175,7 @@ export function AddPeopleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88dvh] max-w-md flex-col gap-3">
+      <DialogContent className="flex max-h-[88dvh] max-w-md flex-col gap-3" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Add to {room.name}</DialogTitle>
           <DialogDescription>
@@ -218,8 +211,8 @@ export function AddPeopleDialog({
             list.map((p) => {
               const on = picked.includes(p.id)
               const current = p.room_id ? roomsById.get(p.room_id) : null
-              const disabled = room.is_locked || (!on && (full || current?.is_locked))
-              const mismatch = Boolean(room.gender && room.gender !== 'Mixed' && p.sex && p.sex !== room.gender)
+              const mismatch = !roomAcceptsCamper(room, p)
+              const disabled = room.is_locked || (!on && (full || current?.is_locked || mismatch))
               return (
                 <li key={p.id}>
                   <label
@@ -237,7 +230,7 @@ export function AddPeopleDialog({
                         {current ? ` · ${current.name}${current.is_locked ? ' (locked)' : ''}` : ''}
                       </span>
                       {mismatch ? (
-                        <span className="block text-xs text-amber-700 dark:text-amber-300">This is a {genderLabel(room.gender).toLowerCase()}&apos;s room</span>
+                        <span className="block text-xs text-muted-foreground">Room for {genderLabel(room.gender).toLowerCase()} only</span>
                       ) : null}
                     </span>
                     {current?.is_locked ? <Lock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : on ? (

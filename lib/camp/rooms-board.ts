@@ -44,11 +44,15 @@ export function roomMatches(room: CampRoom, query: string): boolean {
 
 export type RoomFit = 'ok' | 'full' | 'gender' | 'locked'
 
+export function roomAcceptsCamper(room: Pick<CampRoom, 'gender'>, camper: Pick<CampRegistration, 'sex'>) {
+  return !room.gender || room.gender === 'Mixed' || !camper.sex || room.gender === camper.sex
+}
+
 /** Can this person go in this room? Rooms marked Male / Female only take that sex. */
 export function roomFit(room: CampRoom, occupied: number, reg?: Pick<CampRegistration, 'sex'> | null): RoomFit {
   if (room.is_locked) return 'locked'
   if (occupied >= room.capacity) return 'full'
-  if (reg?.sex && room.gender && room.gender !== 'Mixed' && room.gender !== reg.sex) return 'gender'
+  if (reg && !roomAcceptsCamper(room, reg)) return 'gender'
   return 'ok'
 }
 
@@ -84,7 +88,7 @@ export function rankRoomsFor(
 }
 
 /** Rooms grouped under their building ("No building" last), each group in natural order. */
-export function groupRoomsByBuilding(rooms: readonly CampRoom[]): Array<{ building: string; rooms: CampRoom[] }> {
+export function groupRoomsByBuilding(rooms: readonly CampRoom[]): Array<{ key: string; building: string; rooms: CampRoom[] }> {
   const groups = new Map<string, CampRoom[]>()
   for (const room of rooms) {
     const key = room.building?.trim() || ''
@@ -95,6 +99,7 @@ export function groupRoomsByBuilding(rooms: readonly CampRoom[]): Array<{ buildi
   return Array.from(groups.entries())
     .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : naturalCompare(a, b)))
     .map(([building, list]) => ({
+      key: building,
       building: building || 'No building',
       rooms: list.sort((x, y) => naturalCompare(x.name, y.name)),
     }))

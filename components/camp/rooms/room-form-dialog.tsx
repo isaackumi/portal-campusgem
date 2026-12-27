@@ -58,6 +58,7 @@ export function RoomFormDialog({
   buildings,
   saving,
   onSave,
+  onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -66,6 +67,7 @@ export function RoomFormDialog({
   buildings: string[]
   saving: boolean
   onSave: (rooms: RoomDraft[]) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [mode, setMode] = useState<'many' | 'one'>('many')
   const [name, setName] = useState('')
@@ -118,7 +120,7 @@ export function RoomFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto">
+      <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add rooms'}</DialogTitle>
           {!editing ? <DialogDescription>Add a whole block of numbered rooms at once, or a single room.</DialogDescription> : null}
