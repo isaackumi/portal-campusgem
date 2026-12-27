@@ -1,380 +1,280 @@
 'use client'
 
-import { useEffect, useRef, useState, Suspense } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import { useSearchParams } from 'next/navigation'
+import { ArrowLeft, ArrowRight, UserRound } from 'lucide-react'
+import { BrandMark } from '@/components/brand-mark'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { BrandMark, BrandTitle } from '@/components/brand-mark'
-import { ThemeToggle } from '@/components/theme-toggle'
-import { Phone, ArrowRight, ArrowLeft, MessageSquareText } from 'lucide-react'
-import { useToast } from '@/hooks/use-toast'
-import { setTestUser, type TestUser } from '@/lib/auth-utils'
 import { LoadingSpinner } from '@/components/ui/loading'
+import { setTestUser, type TestUser } from '@/lib/auth-utils'
 import { safeRedirectPath } from '@/lib/auth/roles'
+import { useSingleFlight } from '@/lib/hooks/use-single-flight'
+
+type SignInResponse = {
+  success?: boolean
+  user?: TestUser
+  error?: string
+  codeRequired?: boolean
+  sentTo?: string
+  resendInSeconds?: number
+  retryAfterSeconds?: number
+}
+
+async function requestSignIn(path: string, body: Record<string, string>) {
+  const response = await fetch('/api/auth/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  })
+  const data: SignInResponse = await response.json().catch(() => ({}))
+  return { response, data }
+}
 
 function AuthPageContent() {
+  const params = useSearchParams()
+  const redirectTo = safeRedirectPath(params.get('redirect'))
   const [phoneOrId, setPhoneOrId] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [redirecting, setRedirecting] = useState(false)
-  /** Set when a sign-in code was texted: last digits of the number it went to. */
-  const [codeSentTo, setCodeSentTo] = useState<string | null>(null)
+  const [challenge, setChallenge] = useState<{ sentTo: string } | null>(null)
   const [code, setCode] = useState('')
-  const [codeError, setCodeError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [resendIn, setResendIn] = useState(0)
-  const codeInputRef = useRef<HTMLInputElement>(null)
-  const searchParams = useSearchParams()
-  const { toast } = useToast()
+  const [redirecting, setRedirecting] = useState(false)
+  const signedIn = useRef(false)
+  const identifierInput = useRef<HTMLInputElement>(null)
+  const codeInput = useRef<HTMLInputElement>(null)
+  const { busy, run } = useSingleFlight<'request' | 'verify'>(() => {
+    setError('Could not reach the sign-in service. Check your connection and try again.')
+  })
 
-  const redirectTo = safeRedirectPath(searchParams.get('redirect'))
+  const identifier = phoneOrId.trim().replace(/\s/g, '')
+  const working = Boolean(busy || redirecting)
 
-  // If navigation somehow doesn't happen, don't leave the button spinning forever.
   useEffect(() => {
     if (!redirecting) return
-    const timer = window.setTimeout(() => setRedirecting(false), 10_000)
+    const timer = window.setTimeout(() => {
+      signedIn.current = false
+      setRedirecting(false)
+    }, 10_000)
     return () => window.clearTimeout(timer)
   }, [redirecting])
 
-  // Resend countdown.
   useEffect(() => {
     if (resendIn <= 0) return
-    const timer = window.setTimeout(() => setResendIn((s) => s - 1), 1000)
+    const timer = window.setTimeout(() => setResendIn((seconds) => seconds - 1), 1000)
     return () => window.clearTimeout(timer)
   }, [resendIn])
 
-  const finishSignIn = (user: TestUser) => {
+  useEffect(() => {
+    if (challenge) codeInput.current?.focus()
+  }, [challenge, busy])
+
+  const finishSignIn = useCallback((user: TestUser) => {
+    signedIn.current = true
     setTestUser(user)
-    // Keep the button busy until the next page takes over (no "dead" Continue state).
     setRedirecting(true)
-    // Full navigation, not router.replace: the client router may hold a cached
-    // signed-out redirect (/dashboard -> /auth) from before the session cookie existed.
     window.location.replace(redirectTo)
-    toast({ title: 'Welcome back', description: `Signed in as ${user.full_name}` })
-  }
+  }, [redirectTo])
 
-  /** The code being checked right now: the SMS reader and the typed/autofilled box can both fire. */
-  const verifying = useRef<string | null>(null)
-
-  const verifyCode = async (value: string) => {
-    const digits = value.replace(/\D/g, '')
-    if (digits.length !== 6) return
-    // A code is single-use: never send the same one twice, or a second check while one is running.
-    if (verifying.current !== null || redirecting) return
-    verifying.current = digits
-    setLoading(true)
-    setCodeError(null)
-    try {
-      const response = await fetch('/api/auth/verify-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneOrId: phoneOrId.trim().replace(/\s/g, ''), code: digits }),
-        cache: 'no-store',
-      })
-      const data: { success?: boolean; user?: TestUser; error?: string } = await response.json().catch(() => ({}))
+  const verifyCode = useCallback(async (value: string) => {
+    if (value.length !== 6 || signedIn.current) return
+    await run('verify', async () => {
+      setError(null)
+      const { response, data } = await requestSignIn('verify-code', { phoneOrId: identifier, code: value })
       if (!response.ok || !data.success || !data.user) {
-        setCodeError(data.error || `Sign in failed (${response.status})`)
         setCode('')
-        codeInputRef.current?.focus()
+        setError(data.error ?? 'That code could not be verified. Try again.')
         return
       }
       finishSignIn(data.user)
-    } catch {
-      setCodeError('Could not reach the login service. Check your connection.')
-    } finally {
-      verifying.current = null
-      setLoading(false)
-    }
-  }
+    })
+  }, [identifier, finishSignIn, run])
 
-  // Android Chrome can read the texted code straight from the SMS (WebOTP).
   useEffect(() => {
-    if (!codeSentTo || typeof window === 'undefined' || !('OTPCredential' in window)) return
-    const ac = new AbortController()
-    navigator.credentials
-      .get({ otp: { transport: ['sms'] }, signal: ac.signal } as CredentialRequestOptions)
-      .then((cred) => {
-        const otp = (cred as unknown as { code?: string } | null)?.code
-        if (otp) {
-          setCode(otp)
-          void verifyCode(otp)
+    if (!challenge || !('OTPCredential' in window)) return
+    const controller = new AbortController()
+    navigator.credentials.get({ otp: { transport: ['sms'] }, signal: controller.signal } as CredentialRequestOptions)
+      .then((result) => {
+        const otp = (result as { code?: string } | null)?.code
+        if (otp && !controller.signal.aborted && !signedIn.current) {
+          const digits = otp.replace(/\D/g, '').slice(0, 6)
+          setCode(digits)
+          void verifyCode(digits)
         }
       })
       .catch(() => undefined)
-    return () => ac.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeSentTo])
+    return () => controller.abort()
+  }, [challenge, verifyCode])
 
-  const handleDirectLogin = async () => {
-    const identifier = phoneOrId.trim().replace(/\s/g, '')
-
-    if (!identifier) {
-      toast({
-        title: 'Enter your details',
-        description: 'Use your phone number or membership ID.',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    setLoading(true)
-
-    try {
-      const response = await fetch('/api/auth/direct-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneOrId: identifier }),
-        cache: 'no-store',
-      })
-
-      let data: {
-        success?: boolean
-        user?: TestUser
-        error?: string
-        codeRequired?: boolean
-        sentTo?: string
-        resendInSeconds?: number
-        retryAfterSeconds?: number
-      } = {}
-      try {
-        data = await response.json()
-      } catch {
-        throw new Error(
-          response.ok
-            ? 'Unexpected response from the server'
-            : `Login failed (${response.status}). Check that the app is running.`
-        )
-      }
-
-      if (response.status === 429 && codeSentTo) {
-        // Asked to resend too soon: stay on the code step.
-        setResendIn(data.retryAfterSeconds ?? 30)
-        setCodeError(data.error ?? 'Please wait before asking for another code.')
-        return
-      }
-
+  async function requestCode() {
+    if (!identifier || signedIn.current) return
+    await run('request', async () => {
+      setError(null)
+      const { response, data } = await requestSignIn('direct-login', { phoneOrId: identifier })
       if (!response.ok) {
-        throw new Error(data.error || `Login failed (${response.status})`)
-      }
-
-      if (data.codeRequired) {
-        setCodeSentTo(data.sentTo ?? '')
-        setCode('')
-        setCodeError(null)
-        setResendIn(data.resendInSeconds ?? 45)
-        window.setTimeout(() => codeInputRef.current?.focus(), 50)
+        if (response.status === 429 && challenge) setResendIn(data.retryAfterSeconds ?? 30)
+        setError(data.error ?? 'Sign-in is unavailable right now. Try again in a moment.')
         return
       }
-
-      if (data.success && data.user) {
-        finishSignIn(data.user)
-      } else {
-        throw new Error(data.error || 'Invalid credentials')
+      if (data.codeRequired) {
+        setCode('')
+        setResendIn(data.resendInSeconds ?? 45)
+        setChallenge({ sentTo: data.sentTo ?? '' })
+        return
       }
-    } catch (error) {
-      const description =
-        error instanceof TypeError && error.message === 'Failed to fetch'
-          ? 'Could not reach the login service. Check your connection.'
-          : error instanceof Error
-            ? error.message
-            : 'Please check your credentials and try again'
-      toast({
-        title: 'Sign in failed',
-        description,
-        variant: 'destructive',
-      })
-    } finally {
-      setLoading(false)
-    }
+      if (data.success && data.user) finishSignIn(data.user)
+      else setError(data.error ?? 'Check your phone number or membership ID and try again.')
+    })
   }
 
+  function changeIdentifier() {
+    setCode('')
+    setError(null)
+    setChallenge(null)
+    requestAnimationFrame(() => identifierInput.current?.focus())
+  }
+
+  const errorMessage = error ? (
+    <p id="signin-error" role="alert" className="text-sm leading-5 text-destructive dark:text-red-300">{error}</p>
+  ) : null
+
   return (
-    <div className="flex min-h-screen bg-neutral-100 dark:bg-neutral-900">
-      <aside className="relative hidden w-[42%] max-w-xl flex-col justify-between overflow-hidden bg-brand-900 p-10 text-white lg:flex">
-        <div className="flex items-center gap-3">
-          <BrandMark size="lg" className="bg-white/15 from-transparent to-transparent shadow-none" />
-          <span className="leading-tight">
-            <span className="block app-overliner text-white/60">Campus Gem</span>
-            <span className="block text-lg font-bold">Ministries</span>
-          </span>
+    <main className="mx-auto grid min-h-dvh max-w-[1720px] grid-rows-[auto_auto_1fr] gap-x-8 px-5 pb-8 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 lg:grid-cols-[minmax(22rem,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:gap-x-12 lg:p-6">
+      <header className="col-start-1 row-start-1 flex h-11 items-center justify-between gap-4 lg:ml-5 lg:mt-3 xl:ml-10">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandMark className="rounded-[0.7rem]" />
+          <span className="text-sm font-semibold tracking-tight sm:text-base">Campus Gem Ministries</span>
         </div>
-        <div>
-          <p className="max-w-md font-display text-[34px] font-bold leading-[1.12] tracking-[-0.025em]">Members, camp meeting and RLC in one place.</p>
-          <ul className="mt-8 space-y-3 text-sm text-white/80">
-            <li className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-[10px]">1</span>
-              Sign in with a phone number or membership ID
-            </li>
-            <li className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-[10px]">2</span>
-              Camp, RLC, members, and outreach in one place
-            </li>
-          </ul>
-        </div>
-        <p className="text-xs text-white/50">© {new Date().getFullYear()} Campus Gem Ministries</p>
-      </aside>
+        <ThemeToggle className="h-11 w-11 border border-card-edge bg-card lg:mr-1" />
+      </header>
 
-      <main className="relative flex flex-1 items-center justify-center px-4 py-10">
-        <div className="absolute right-4 top-4">
-          <ThemeToggle />
-        </div>
-        <div className="w-full max-w-md">
-          <div className="mb-6 flex items-center gap-3 lg:hidden">
-            <BrandMark />
-            <BrandTitle />
-          </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm dark:border-neutral-700 dark:bg-neutral-800 sm:p-8">
-            <h1 className="app-page-title">Welcome back</h1>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Phone number or membership ID (e.g. CG-2024-XXXX)
-            </p>
-            <div className="mt-6">
+      <figure className="relative col-start-1 row-start-2 mb-0 mt-5 h-[clamp(7rem,21vh,12rem)] overflow-hidden rounded-2xl bg-[#302338] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:h-auto lg:min-h-[34rem] lg:rounded-[1.75rem]">
+        <Image
+          src="/signin-chapel.webp"
+          alt=""
+          fill
+          priority
+          sizes="(min-width: 1280px) 55vw, (min-width: 1024px) 51vw, 100vw"
+          className="object-cover object-[50%_53%] lg:object-center"
+        />
+      </figure>
 
-            {codeSentTo !== null ? (
-              <form
-                className="space-y-5"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void verifyCode(code)
+      <section aria-labelledby="signin-title" className="col-start-1 row-start-3 mx-auto flex w-full max-w-[25rem] flex-col justify-center py-8 sm:py-10 lg:row-start-2 lg:py-12">
+        {challenge ? (
+          <button
+            type="button"
+            onClick={changeIdentifier}
+            disabled={working}
+            className="-ml-2 mb-4 inline-flex min-h-10 w-fit items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden /> Change sign-in details
+          </button>
+        ) : null}
+        <h1 id="signin-title" className="font-display text-[clamp(2.35rem,4.8vw,3.65rem)] font-semibold leading-[1.05] tracking-[-0.052em]">
+          {challenge ? 'Check your phone' : 'Sign in'}
+        </h1>
+        {challenge ? (
+          <p className="mt-3 max-w-sm text-[15px] leading-6 text-muted-foreground">
+            We texted a six-digit code{challenge.sentTo ? <> to your number ending in <strong className="font-semibold text-foreground">{challenge.sentTo}</strong></> : null}. It expires in 10 minutes.
+          </p>
+        ) : null}
+
+        <form
+          aria-label={challenge ? 'Verify your sign-in code' : 'Sign in to Campus Gem'}
+          className="mt-7 space-y-4 sm:mt-8"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (challenge) void verifyCode(code)
+            else void requestCode()
+          }}
+        >
+          {challenge ? (
+            <div className="space-y-2">
+              <Label htmlFor="signin-code">Sign-in code</Label>
+              <Input
+                ref={codeInput}
+                id="signin-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                placeholder="••••••"
+                value={code}
+                onChange={(event) => {
+                  const value = event.target.value.replace(/\D/g, '').slice(0, 6)
+                  setCode(value)
+                  setError(null)
+                  if (value.length === 6) void verifyCode(value)
                 }}
-              >
-                <div className="flex items-start gap-3 rounded-xl bg-brand-50 p-3 text-sm text-brand-900 ring-1 ring-inset ring-brand-600/10 dark:bg-brand-400/10 dark:text-brand-100 dark:ring-brand-400/20">
-                  <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                  <p>
-                    We texted a 6-digit code to your number
-                    {codeSentTo ? <> ending <span className="font-mono font-semibold">{codeSentTo}</span></> : null}.
-                    It works for 10 minutes.
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="signin-code">Sign-in code</Label>
-                  <Input
-                    ref={codeInputRef}
-                    id="signin-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    placeholder="••••••"
-                    value={code}
-                    onChange={(e) => {
-                      const next = e.target.value.replace(/\D/g, '').slice(0, 6)
-                      setCode(next)
-                      setCodeError(null)
-                      if (next.length === 6) void verifyCode(next)
-                    }}
-                    className="h-12 text-center font-mono text-2xl tracking-[0.5em] sm:text-2xl"
-                    disabled={loading || redirecting}
-                    aria-invalid={codeError ? true : undefined}
-                    aria-describedby={codeError ? 'signin-code-error' : undefined}
-                  />
-                  {codeError && (
-                    <p id="signin-code-error" role="alert" className="text-sm text-red-600 dark:text-red-400">
-                      {codeError}
-                    </p>
-                  )}
-                </div>
-
-                <Button type="submit" className="h-11 w-full gap-2" disabled={loading || redirecting || code.length !== 6}>
-                  {loading || redirecting ? (
-                    <>
-                      <LoadingSpinner size="sm" className="text-white" />
-                      {redirecting ? 'Opening your dashboard…' : 'Checking…'}
-                    </>
-                  ) : (
-                    'Sign in'
-                  )}
-                </Button>
-
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <button
-                    type="button"
-                    className="inline-flex min-h-11 items-center gap-1.5 font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
-                    onClick={() => {
-                      setCodeSentTo(null)
-                      setCode('')
-                      setCodeError(null)
-                    }}
-                    disabled={loading || redirecting}
-                  >
-                    <ArrowLeft className="h-4 w-4" aria-hidden />
-                    Different number
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex min-h-11 items-center font-medium text-brand-700 hover:text-brand-800 disabled:cursor-not-allowed disabled:text-neutral-400 dark:text-brand-300 dark:hover:text-brand-200 dark:disabled:text-neutral-500"
-                    onClick={() => void handleDirectLogin()}
-                    disabled={resendIn > 0 || loading || redirecting}
-                  >
-                    {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-            <form
-              className="space-y-5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void handleDirectLogin()
-              }}
-            >
-              <div className="space-y-2">
-                <Label htmlFor="phone-or-id">Phone or membership ID</Label>
-                <div className="relative">
-                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                  <Input
-                    id="phone-or-id"
-                    type="text"
-                    placeholder="0541234567 or CG-2024-0001"
-                    value={phoneOrId}
-                    onChange={(e) => setPhoneOrId(e.target.value)}
-                    className="h-11 pl-10"
-                    disabled={loading || redirecting}
-                    autoComplete="username"
-                    autoFocus
-                  />
-                </div>
+                className="h-14 rounded-xl bg-card text-center font-mono text-xl tracking-[0.5em] sm:h-14 sm:text-2xl"
+                readOnly={working}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'signin-error' : undefined}
+              />
+              {errorMessage}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="phone-or-id">Phone number or membership ID</Label>
+              <div className="relative">
+                <UserRound className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input
+                  ref={identifierInput}
+                  id="phone-or-id"
+                  type="text"
+                  placeholder="054 123 4567 or CG-2024-0001"
+                  value={phoneOrId}
+                  onChange={(event) => { setPhoneOrId(event.target.value); setError(null) }}
+                  className="h-14 rounded-xl bg-card pl-11 text-base sm:h-14 sm:text-[15px]"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  readOnly={working}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'signin-error' : undefined}
+                />
               </div>
+              {errorMessage}
+            </div>
+          )}
+          <Button
+            type="submit"
+            className="h-[3.375rem] w-full justify-between rounded-xl px-4 text-[15px]"
+            disabled={working || Boolean(challenge && code.length !== 6)}
+          >
+            <span>{redirecting ? 'Opening Campus Gem…' : busy === 'verify' ? 'Checking code…' : busy ? 'Signing in…' : challenge ? 'Sign in' : 'Continue'}</span>
+            {working ? <LoadingSpinner size="sm" /> : <ArrowRight className="h-[18px] w-[18px]" aria-hidden />}
+          </Button>
+        </form>
 
-              <Button
-                type="submit"
-                className="h-11 w-full gap-2"
-                disabled={loading || redirecting || !phoneOrId.trim()}
-              >
-                {loading || redirecting ? (
-                  <>
-                    <LoadingSpinner size="sm" className="text-white" />
-                    {redirecting ? 'Opening your dashboard…' : 'Signing in…'}
-                  </>
-                ) : (
-                  <>
-                    Continue
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </Button>
-            </form>
-            )}
-
-            <p className="mt-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
-              Need access? Contact your church administrator.
-            </p>
-          </div>
-        </div>
-      </div>
-      </main>
-    </div>
+        {challenge ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-4 min-h-11 w-fit self-center"
+            onClick={() => void requestCode()}
+            disabled={working || resendIn > 0}
+          >
+            {resendIn > 0 ? 'Resend in ' + resendIn + 's' : 'Resend code'}
+          </Button>
+        ) : (
+          <p className="mt-6 border-t border-card-edge pt-4 text-[13px] leading-5 text-muted-foreground">
+            Need access? Contact your church administrator.
+          </p>
+        )}
+      </section>
+    </main>
   )
 }
 
 export default function AuthPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-neutral-100 dark:bg-neutral-900">
-          <LoadingSpinner />
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="grid min-h-dvh place-items-center"><LoadingSpinner /></div>}>
       <AuthPageContent />
     </Suspense>
   )

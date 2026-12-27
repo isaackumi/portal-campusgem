@@ -49,7 +49,8 @@ People here can tell a generated UI at a glance. Avoid:
 
 ## Type
 
-Inter for interface text and semibold titles, JetBrains Mono
+Native system typography for interface text and semibold titles. Apple devices use
+San Francisco, with platform defaults elsewhere. Use the system monospace font
 for IDs, codes and phone numbers in lists. Use `.app-page-title`, `.app-section-title`,
 `.app-overline`, `.app-stat-label`, `.app-stat-value`, `.app-page-description`; don't invent sizes.
 

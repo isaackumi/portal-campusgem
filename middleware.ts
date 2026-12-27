@@ -80,7 +80,7 @@ export function middleware(request: NextRequest) {
   if (isProtectedRoute) {
     if (!hasAuthToken) {
       const redirectUrl = new URL('/auth', request.url)
-      redirectUrl.searchParams.set('redirect', pathname)
+      redirectUrl.searchParams.set('redirect', pathname + request.nextUrl.search)
       return NextResponse.redirect(redirectUrl)
     }
 

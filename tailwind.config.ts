@@ -1,5 +1,4 @@
 import type { Config } from 'tailwindcss'
-import defaultTheme from 'tailwindcss/defaultTheme'
 
 /* Paper and graphite neutrals shared by neutral, slate and gray. */
 const neutralScale = {
@@ -50,9 +49,9 @@ const config: Config = {
     },
     extend: {
       fontFamily: {
-        display: ['var(--font-sans)', ...defaultTheme.fontFamily.sans],
-        sans: ['var(--font-sans)', ...defaultTheme.fontFamily.sans],
-        mono: ['var(--font-mono)', ...defaultTheme.fontFamily.mono],
+        display: ['var(--font-sans)'],
+        sans: ['var(--font-sans)'],
+        mono: ['var(--font-mono)'],
       },
       colors: {
         /* One grey everywhere: slate and gray resolve to the neutral scale, so old

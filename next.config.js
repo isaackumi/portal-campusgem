@@ -26,18 +26,6 @@ const nextConfig = {
   // Redirect configuration
   async redirects() {
     return [
-      // Redirect root to dashboard for authenticated users
-      {
-        source: '/',
-        destination: '/dashboard',
-        permanent: false,
-        has: [
-          {
-            type: 'cookie',
-            key: 'sb-access-token',
-          },
-        ],
-      },
       // Redirect trailing slash routes to non-trailing slash
       {
         source: '/visitors',

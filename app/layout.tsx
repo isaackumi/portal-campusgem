@@ -1,26 +1,7 @@
 import type { Metadata } from 'next'
-import { JetBrains_Mono, Inter } from 'next/font/google'
 import './globals.css'
 import { Providers } from '@/components/providers'
 import { Toaster } from '@/components/ui/toaster'
-
-/*
- * Type system: one family for the whole interface, one for codes.
- *   sans / display  Inter               UI, headings (semibold, tight tracking) and numbers
- *   mono            JetBrains Mono      membership IDs, check-in codes, shortcuts
- */
-const sans = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-sans',
-})
-
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  display: 'swap',
-  weight: ['400', '500'],
-  variable: '--font-mono',
-})
 
 export const metadata: Metadata = {
   title: 'Campus Gem Ministries - Church Management System',
@@ -129,12 +110,12 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <DevAssetRecoveryScript />
         <meta name="mobile-web-app-capable" content="yes" />
       </head>
-      <body className={`font-sans min-h-screen bg-background text-foreground antialiased`}>
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <Providers>
           {children}
           <Toaster />

@@ -17,6 +17,8 @@
 
   :root {
     color-scheme: light;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
     /* Paper canvas, white panels and violet actions. */
     --background: 0.00 0.00% 96.47%;
     --foreground: 240.00 4.17% 9.41%;
@@ -105,7 +107,7 @@
   /*
    * Type scale. Every screen picks from these so sizes and weights never drift:
    * 11 overline → 13 meta/label → 14 body → 15 card/section title → 30 stat → 26/32 page.
-   * One family (Inter): semibold page and section titles,
+   * The platform system font: semibold page and section titles,
    * medium for emphasis, regular for body.
    */
   .app-page-title {
@@ -1430,7 +1432,7 @@
  * beats driver.css whatever the load order. Dark mode = `.dark` on <html>.
  * ───────────────────────────────────────────────────────────────────────────── */
 .driver-popover.cg-tour {
-  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
   color: #475569; /* slate-600 */
   background-color: #fff;
   border: 1px solid rgb(226 232 240 / 0.8); /* slate-200/80 */
