@@ -1,12 +1,11 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  getActiveCampYear,
   getAllCampYears,
-  getCampYearById,
+  getCampRoomBoard,
   sendCampTemplateSmsToRegistrationsAction,
 } from '@/lib/actions/camp'
 import { campService } from '@/lib/services/camp-service'
@@ -33,13 +32,18 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
+import { useSingleFlight } from '@/lib/hooks/use-single-flight'
 import { useAuth } from '@/components/providers'
 import { ChevronDown, MessageSquare, Plus, RefreshCw, Search, Shuffle, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type PeopleScope = 'unassigned' | 'assigned' | 'all'
 type SexFilter = 'all' | 'Male' | 'Female'
-type RoomFilter = 'all' | 'Male' | 'Female' | 'Mixed' | 'space' | 'full'
+type RoomFilter = 'all' | 'Male' | 'Female' | 'Mixed' | 'space' | 'full' | 'locked'
+
+function availableBeds(room: CampRoom, occupancy: ReadonlyMap<string, number>) {
+  return room.is_locked ? 0 : Math.max(0, room.capacity - (occupancy.get(room.id) ?? 0))
+}
 
 function Chips<T extends string>({
   value,
@@ -97,7 +101,7 @@ function SearchInput({ value, onChange, placeholder }: { value: string; onChange
 function CampRoomsPageContent() {
   const { toast } = useToast()
   const smsPreview = useSmsPreview()
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const router = useRouter()
   const searchParams = useSearchParams()
   const yearIdParam = searchParams.get('year')
@@ -111,6 +115,9 @@ function CampRoomsPageContent() {
   const [busyRoomIds, setBusyRoomIds] = useState<Set<string>>(new Set())
   const [savingRooms, setSavingRooms] = useState(false)
   const [randomizing, setRandomizing] = useState(false)
+  const yearRef = useRef<string | null>(null)
+  const loadVersion = useRef(0)
+  const { busy: lockingRoomId, run: runRoomLock } = useSingleFlight()
 
   // Mobile: one panel at a time.
   const [mobilePanel, setMobilePanel] = useState<'people' | 'rooms'>('rooms')
@@ -129,33 +136,51 @@ function CampRoomsPageContent() {
   const [addTo, setAddTo] = useState<CampRoom | null>(null)
 
   const loadData = useCallback(async (year: CampYear) => {
-    const [roomsRes, regsRes] = await Promise.all([
-      campService.getCampRooms(year.id),
-      campService.getCampRegistrations(year.id),
-    ])
-    setRooms(roomsRes.data ?? [])
-    setRegistrations(regsRes.data ?? [])
-  }, [])
+    if (year.id !== yearRef.current) return
+    const version = ++loadVersion.current
+    const { data, error } = await getCampRoomBoard(year.id).catch(() => ({
+      data: null,
+      error: 'Could not reach the server.',
+    }))
+    if (version !== loadVersion.current || year.id !== yearRef.current) return
+    if (!data) {
+      toast({ variant: 'destructive', title: 'Could not load room assignments', description: error ?? undefined })
+      return
+    }
+    setRooms(data.rooms)
+    setRegistrations(data.registrations)
+  }, [toast])
 
   useEffect(() => {
+    let current = true
     void (async () => {
       setLoading(true)
-      const [{ data: years }, { data: active }] = await Promise.all([getAllCampYears(), getActiveCampYear()])
+      setRooms([])
+      setRegistrations([])
+      setSelected([])
+      setPickFor(null)
+      setAddTo(null)
+      const { data: years, error } = await getAllCampYears().catch(() => ({
+        data: null,
+        error: 'Could not reach the server.',
+      }))
+      if (!current) return
+      if (error) toast({ variant: 'destructive', title: 'Could not load camp years', description: error })
       const sorted = [...(years ?? [])].sort((a, b) => b.year - a.year)
+      const active = sorted.find((year) => year.is_active) ?? null
+      const chosen = sorted.find((year) => year.id === yearIdParam) ?? active ?? sorted[0] ?? null
       setAvailableYears(sorted)
-      setActiveYear(active ?? null)
-      let chosen: CampYear | null = null
-      if (yearIdParam) chosen = (await getCampYearById(yearIdParam)).data ?? null
-      if (!chosen) chosen = active ?? sorted.find((y) => y.is_active) ?? sorted[0] ?? null
+      setActiveYear(active)
       setCampYear(chosen)
+      yearRef.current = chosen?.id ?? null
       if (chosen) await loadData(chosen)
-      else {
-        setRooms([])
-        setRegistrations([])
-      }
-      setLoading(false)
+      if (current) setLoading(false)
     })()
-  }, [yearIdParam, loadData])
+    return () => {
+      current = false
+      yearRef.current = null
+    }
+  }, [yearIdParam, loadData, toast])
 
   // ---- derived -----------------------------------------------------------
   const people = useMemo(() => registrations.filter((r) => r.status !== 'cancelled'), [registrations])
@@ -180,8 +205,9 @@ function CampRoomsPageContent() {
   const stats = useMemo(() => {
     const assigned = people.filter((r) => r.room_id && roomsById.has(r.room_id)).length
     const totalBeds = rooms.reduce((sum, room) => sum + room.capacity, 0)
-    return { rooms: rooms.length, assigned, unassigned: people.length - assigned, totalBeds, freeBeds: Math.max(0, totalBeds - assigned) }
-  }, [people, rooms, roomsById])
+    const freeBeds = rooms.reduce((sum, room) => sum + availableBeds(room, occupancy), 0)
+    return { rooms: rooms.length, assigned, unassigned: people.length - assigned, totalBeds, freeBeds }
+  }, [people, rooms, roomsById, occupancy])
 
   const peopleList = useMemo(() => {
     return people
@@ -198,8 +224,9 @@ function CampRoomsPageContent() {
   const roomGroups = useMemo(() => {
     const filtered = rooms.filter((room) => {
       const used = occupancy.get(room.id) ?? 0
-      if (roomFilter === 'space' && used >= room.capacity) return false
+      if (roomFilter === 'space' && !availableBeds(room, occupancy)) return false
       if (roomFilter === 'full' && used < room.capacity) return false
+      if (roomFilter === 'locked' && !room.is_locked) return false
       if ((roomFilter === 'Male' || roomFilter === 'Female' || roomFilter === 'Mixed') && (room.gender ?? 'Mixed') !== roomFilter) return false
       return roomMatches(room, roomQuery)
     })
@@ -231,6 +258,12 @@ function CampRoomsPageContent() {
     if (!campYear || regIds.length === 0) return
     const before = new Map(registrations.filter((r) => regIds.includes(r.id)).map((r) => [r.id, r.room_id]))
     const touched = Array.from(new Set([roomId, ...Array.from(before.values())].filter((x): x is string => Boolean(x))))
+    const lockedRoom = touched.map((id) => roomsById.get(id)).find((room) => room?.is_locked)
+    if (lockedRoom) {
+      toast({ variant: 'destructive', title: 'Room locked', description: `Unlock ${lockedRoom.name} to change assignments.` })
+      return
+    }
+    loadVersion.current++
     setRegistrations((prev) => prev.map((r) => (regIds.includes(r.id) ? { ...r, room_id: roomId ?? undefined } : r)))
     markBusy(touched, true)
     const failures: string[] = []
@@ -247,9 +280,29 @@ function CampRoomsPageContent() {
     const roomName = roomId ? roomsById.get(roomId)?.name : null
     if (failures.length) {
       toast({ variant: 'destructive', title: done ? `${done} placed, ${failures.length} not` : 'Not placed', description: failures[0] })
+      await loadData(campYear)
     } else {
       toast({ title: roomName ? `${done === 1 ? displayName(registrations.find((r) => r.id === regIds[0])!) : `${done} people`} → ${roomName}` : `${done} taken out of their room` })
     }
+  }
+
+  async function toggleRoomLock(room: CampRoom) {
+    await runRoomLock(room.id, async () => {
+      const { data, error } = await campService.updateRoom(room.id, { is_locked: !room.is_locked })
+      if (room.camp_year_id !== yearRef.current) return
+      if (!data || error) {
+        toast({ variant: 'destructive', title: 'Could not change room lock', description: error ?? undefined })
+        return
+      }
+      loadVersion.current++
+      setRooms((prev) => prev.map((entry) => entry.id === room.id
+        ? { ...entry, is_locked: data.is_locked, updated_at: data.updated_at }
+        : entry))
+      toast({
+        title: `${data.name} ${data.is_locked ? 'locked' : 'unlocked'}`,
+        description: data.is_locked ? 'Unlock this room before adding or moving campers.' : undefined,
+      })
+    })
   }
 
   async function setLeader(room: CampRoom, reg: CampRegistration | null) {
@@ -378,6 +431,8 @@ function CampRoomsPageContent() {
 
   const viewingActive = Boolean(activeYear && campYear.id === activeYear.id)
   const selectedPeople = people.filter((p) => selected.includes(p.id))
+  const selectedInLockedRoom = selectedPeople.some((p) => p.room_id && roomsById.get(p.room_id)?.is_locked)
+  const addToRoom = addTo ? roomsById.get(addTo.id) ?? null : null
   const assignedIds = people.filter((r) => r.room_id && roomsById.has(r.room_id)).map((r) => r.id)
 
   const peoplePanel = (
@@ -412,11 +467,11 @@ function CampRoomsPageContent() {
       {selected.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200/80 bg-neutral-50 px-3.5 py-2.5 dark:border-white/[0.06] dark:bg-white/[0.03]">
           <span className="mr-auto text-sm font-medium text-neutral-900 dark:text-white">{selected.length} selected</span>
-          <Button size="sm" className="h-9" disabled={rooms.length === 0} onClick={() => setPickFor(selectedPeople)}>
+          <Button size="sm" className="h-9" disabled={rooms.length === 0 || selectedInLockedRoom} onClick={() => setPickFor(selectedPeople)}>
             Put in a room
           </Button>
           {selectedPeople.some((p) => p.room_id) ? (
-            <Button size="sm" variant="outline" className="h-9" onClick={() => void assign(selected, null)}>
+            <Button size="sm" variant="outline" className="h-9" disabled={selectedInLockedRoom} onClick={() => void assign(selected, null)}>
               Take out
             </Button>
           ) : null}
@@ -452,11 +507,11 @@ function CampRoomsPageContent() {
                   size="sm"
                   variant={room ? 'outline' : 'default'}
                   className="h-9 max-w-[9rem] shrink-0"
-                  disabled={rooms.length === 0}
+                  disabled={rooms.length === 0 || room?.is_locked}
                   onClick={() => setPickFor([p])}
-                  title={room ? `In ${room.name}. Tap to move.` : 'Choose a room'}
+                  title={room ? `In ${room.name}${room.is_locked ? ' (locked)' : '. Tap to move.'}` : 'Choose a room'}
                 >
-                  <span className="truncate">{room ? room.name : 'Place'}</span>
+                  <span className="truncate">{room ? `${room.name}${room.is_locked ? ' · Locked' : ''}` : 'Place'}</span>
                 </Button>
               </li>
             )
@@ -483,6 +538,7 @@ function CampRoomsPageContent() {
             { value: 'all', label: 'All' },
             { value: 'space', label: 'Has space' },
             { value: 'full', label: 'Full' },
+            { value: 'locked', label: 'Locked' },
             { value: 'Male', label: 'Men' },
             { value: 'Female', label: 'Women' },
             { value: 'Mixed', label: 'Mixed' },
@@ -504,14 +560,13 @@ function CampRoomsPageContent() {
         <p className="py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">No rooms match.</p>
       ) : (
         roomGroups.map((group) => {
-          const beds = group.rooms.reduce((n, r) => n + r.capacity, 0)
-          const used = group.rooms.reduce((n, r) => n + (occupancy.get(r.id) ?? 0), 0)
+          const beds = group.rooms.reduce((n, room) => n + availableBeds(room, occupancy), 0)
           return (
             <div key={group.building} className="space-y-2.5">
               <h2 className="flex items-baseline gap-2">
                 <span className="app-section-title">{group.building}</span>
                 <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {group.rooms.length} {group.rooms.length === 1 ? 'room' : 'rooms'} · {Math.max(0, beds - used)} beds free
+                  {group.rooms.length} {group.rooms.length === 1 ? 'room' : 'rooms'} · {beds} beds available
                 </span>
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
@@ -523,7 +578,7 @@ function CampRoomsPageContent() {
                       room={room}
                       occupants={occupants}
                       yearId={campYear.id}
-                      busy={busyRoomIds.has(room.id)}
+                      busy={busyRoomIds.has(room.id) || lockingRoomId === room.id}
                       onAddPeople={() => setAddTo(room)}
                       onRemove={(reg) => void assign([reg.id], null)}
                       onMove={(reg) => setPickFor([reg])}
@@ -532,6 +587,7 @@ function CampRoomsPageContent() {
                         setEditingRoom(room)
                         setFormOpen(true)
                       }}
+                      onToggleLock={can('camp.manage') ? () => void toggleRoomLock(room) : undefined}
                       onDelete={() => void deleteRoom(room)}
                       onSms={() => void textRoom(occupants.map((o) => o.id), room.name)}
                     />
@@ -575,7 +631,7 @@ function CampRoomsPageContent() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuItem className="min-h-10 gap-2" disabled={randomizing || rooms.length === 0 || stats.unassigned === 0} onSelect={() => void autoAssign()}>
+                <DropdownMenuItem className="min-h-10 gap-2" disabled={randomizing || stats.freeBeds === 0 || stats.unassigned === 0} onSelect={() => void autoAssign()}>
                   <Shuffle className="h-4 w-4" /> Fill rooms automatically ({stats.unassigned} without a room)
                 </DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10 gap-2" disabled={assignedIds.length === 0} onSelect={() => void textRoom(assignedIds, 'everyone with a room')}>
@@ -604,7 +660,7 @@ function CampRoomsPageContent() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Rooms" value={stats.rooms} />
-        <StatCard label="Beds free" value={stats.freeBeds} sub={`of ${stats.totalBeds}`} />
+        <StatCard label="Beds available" value={stats.freeBeds} sub={`of ${stats.totalBeds} total`} />
         <StatCard label="In a room" value={stats.assigned} tone="success" />
         <StatCard label="Without a room" value={stats.unassigned} tone={stats.unassigned > 0 ? 'warning' : 'default'} />
       </div>
@@ -660,8 +716,8 @@ function CampRoomsPageContent() {
       <AddPeopleDialog
         open={Boolean(addTo)}
         onOpenChange={(o) => !o && setAddTo(null)}
-        room={addTo}
-        freeBeds={addTo ? Math.max(0, addTo.capacity - (occupancy.get(addTo.id) ?? 0)) : 0}
+        room={addToRoom}
+        freeBeds={addToRoom ? availableBeds(addToRoom, occupancy) : 0}
         people={people}
         roomsById={roomsById}
         onAdd={(ids) => {

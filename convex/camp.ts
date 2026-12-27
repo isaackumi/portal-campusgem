@@ -8,6 +8,7 @@ import { allocateCampCheckInCode } from './lib/campCheckInCode'
 import { sealMemberCheckIn } from './lib/rlcCheckInCode'
 import { insertCampRegistrationPublic } from './lib/campRegistrationInsert'
 import { campRegistrationDuplicateStatus } from './lib/campRegistrationDuplicate'
+import { CAMP_DAILY_SESSION_META, CAMP_DAILY_SESSION_PERIODS, matchDailySessionPeriod } from '../lib/camp/daily-sessions'
 import {
   isValidGhanaPhone,
   normalizeGhanaPhone,
@@ -254,6 +255,18 @@ export const getRegistrationByQr = query({
   },
 })
 
+function assertRoomAssignmentUnchanged(
+  current: { room_id?: string; camp_year_id: string },
+  patch: Record<string, unknown>
+) {
+  if ('room_id' in patch && patch.room_id !== current.room_id) {
+    throw new Error('Use Room assignment to change a camper’s room.')
+  }
+  if (current.room_id && 'camp_year_id' in patch && patch.camp_year_id !== current.camp_year_id) {
+    throw new Error('Remove the room assignment before moving this registration to another camp year.')
+  }
+}
+
 export const updateRegistration = mutation({
   args: {
     id: v.id('camp_registrations'),
@@ -262,6 +275,11 @@ export const updateRegistration = mutation({
   returns: v.id('camp_registrations'),
   handler: async (ctx, { id, patch }) => {
     await requireAuth(ctx)
+    if (patch && typeof patch === 'object' && ('room_id' in patch || 'camp_year_id' in patch)) {
+      const current = await ctx.db.get(id)
+      if (!current) throw new Error('Registration not found.')
+      assertRoomAssignmentUnchanged(current, patch)
+    }
     await ctx.db.patch('camp_registrations', id, { ...patch, updated_at: Date.now() })
     return id
   },
@@ -856,11 +874,14 @@ export const patchCampRegistrationWithSecret = mutation({
       if (key === '_id' || key === '_creationTime') continue
       next[key] = value === null ? undefined : value
     }
-    if (typeof next.status === 'string') {
+    if (typeof next.status === 'string' || 'room_id' in next || 'camp_year_id' in next) {
       const current = await ctx.db.get(id)
       if (!current) throw new Error('Registration not found')
-      const refused = registrationStatusChangeError(current.status, next.status as RegistrationStatus)
-      if (refused) throw new Error(refused)
+      assertRoomAssignmentUnchanged(current, next)
+      if (typeof next.status === 'string') {
+        const refused = registrationStatusChangeError(current.status, next.status as RegistrationStatus)
+        if (refused) throw new Error(refused)
+      }
     }
     await ctx.db.patch(id, { ...next, updated_at: Date.now() })
     return await ctx.db.get('camp_registrations', id)
@@ -1114,6 +1135,52 @@ export const createCampActivityWithSecret = mutation({
   },
 })
 
+export const ensureDailyCampSessionsWithSecret = mutation({
+  args: { secret: v.string(), camp_year_id: v.id('camp_years'), date: v.string() },
+  returns: v.object({
+    date: v.string(),
+    created: v.number(),
+    sessions: v.array(v.object({ id: v.string(), period: v.string(), title: v.string() })),
+  }),
+  handler: async (ctx, { secret, camp_year_id, date }) => {
+    assertServerSecret(secret)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Choose a valid camp day.')
+    if (!(await ctx.db.get(camp_year_id))) throw new Error('Camp year not found.')
+    const yearId = String(camp_year_id)
+    const dayActivities = await ctx.db
+      .query('camp_activities')
+      .withIndex('by_camp_year_date', (q) => q.eq('camp_year_id', yearId).eq('date', date))
+      .collect()
+
+    let created = 0
+    const sessions = []
+    for (const period of CAMP_DAILY_SESSION_PERIODS) {
+      const existing = dayActivities.find((activity) => matchDailySessionPeriod(activity) === period)
+      if (existing) {
+        sessions.push({ id: String(existing._id), period, title: existing.title ?? 'Session' })
+        continue
+      }
+      const { title, start_time, end_time } = CAMP_DAILY_SESSION_META[period]
+      const id = await ctx.db.insert('camp_activities', {
+        camp_year_id: yearId,
+        title,
+        date,
+        start_time,
+        end_time,
+        description: 'Daily camp presence check. Record who is on site for this session as attendance evidence.',
+        activity_type: 'session',
+        status: 'scheduled',
+        attendance_count: 0,
+        metadata: { daily_period: period, evidence: true },
+        updated_at: Date.now(),
+      })
+      sessions.push({ id: String(id), period, title })
+      created++
+    }
+    return { date, created, sessions }
+  },
+})
+
 export const updateCampActivityWithSecret = mutation({
   args: { secret: v.string(), id: v.id('camp_activities'), patch: v.any() },
   returns: v.any(),
@@ -1152,6 +1219,28 @@ export const listCampSessionAttendancesForActivityWithSecret = query({
       .withIndex('by_activity', (q) => q.eq('activity_id', activity_id))
       .order('desc')
       .collect()
+  },
+})
+
+export const getCampCheckInAttendanceWithSecret = query({
+  args: { secret: v.string(), camp_year_id: v.string(), activity_id: v.optional(v.string()) },
+  returns: v.object({
+    session_registration_ids: v.array(v.string()),
+    attended_registration_ids: v.array(v.string()),
+    recent: v.array(v.any()),
+  }),
+  handler: async (ctx, { secret, camp_year_id, activity_id }) => {
+    assertServerSecret(secret)
+    const attendances = await ctx.db
+      .query('camp_session_attendances')
+      .withIndex('by_camp_year', (q) => q.eq('camp_year_id', camp_year_id))
+      .collect()
+    const session = attendances.filter((row) => row.activity_id === activity_id)
+    return {
+      session_registration_ids: Array.from(new Set(session.map((row) => row.registration_id))),
+      attended_registration_ids: Array.from(new Set(attendances.map((row) => row.registration_id))),
+      recent: session.sort((a, b) => b.checked_in_at - a.checked_in_at).slice(0, 12),
+    }
   },
 })
 
@@ -1821,6 +1910,7 @@ export const updateCampRoomWithSecret = mutation({
     capacity: v.optional(v.number()),
     gender: campRoomGender,
     notes: v.optional(v.string()),
+    is_locked: v.optional(v.boolean()),
   },
   returns: v.any(),
   handler: async (ctx, { secret, id, ...updates }) => {
@@ -1837,6 +1927,7 @@ export const updateCampRoomWithSecret = mutation({
     if (updates.capacity != null) patch.capacity = Math.max(1, Math.floor(updates.capacity))
     if (updates.gender !== undefined) patch.gender = updates.gender
     if (updates.notes != null) patch.notes = updates.notes.trim() || undefined
+    if (updates.is_locked !== undefined) patch.is_locked = updates.is_locked
     await ctx.db.patch('camp_rooms', id, patch)
     return await ctx.db.get('camp_rooms', id)
   },
@@ -1849,15 +1940,15 @@ export const deleteCampRoomWithSecret = mutation({
     assertServerSecret(secret)
     const room = await ctx.db.get('camp_rooms', id)
     if (!room) throw new Error('Room not found.')
+    if (room.is_locked) throw new Error(`Unlock ${room.name} before deleting it.`)
     const roomId = String(id)
     const occupants = await ctx.db
       .query('camp_registrations')
-      .withIndex('by_camp_year', (q) => q.eq('camp_year_id', room.camp_year_id))
+      .withIndex('by_room', (q) => q.eq('room_id', roomId))
       .collect()
     let unassigned = 0
     const now = Date.now()
     for (const reg of occupants) {
-      if (reg.room_id !== roomId) continue
       await ctx.db.patch(reg._id, { room_id: undefined, updated_at: now })
       unassigned++
     }
@@ -1877,20 +1968,25 @@ export const assignCampRegistrationRoomWithSecret = mutation({
     assertServerSecret(secret)
     const reg = await ctx.db.get(registration_id)
     if (!reg) throw new Error('Registration not found.')
+    const destinationId = room_id ? String(room_id) : undefined
+    if (reg.room_id === destinationId) return reg
+
+    const previousRoomId = reg.room_id ? ctx.db.normalizeId('camp_rooms', reg.room_id) : null
+    const previousRoom = previousRoomId ? await ctx.db.get(previousRoomId) : null
+    if (previousRoom?.is_locked) throw new Error(`Unlock ${previousRoom.name} before moving campers out.`)
+
     if (room_id) {
       const room = await ctx.db.get('camp_rooms', room_id)
       if (!room) throw new Error('Room not found.')
       if (room.camp_year_id !== reg.camp_year_id) {
         throw new Error('Room belongs to a different camp year.')
       }
+      if (room.is_locked) throw new Error(`Unlock ${room.name} before assigning campers to it.`)
       const occupants = await ctx.db
         .query('camp_registrations')
-        .withIndex('by_camp_year', (q) => q.eq('camp_year_id', reg.camp_year_id))
+        .withIndex('by_room', (q) => q.eq('room_id', String(room_id)))
         .collect()
-      const count = occupants.filter(
-        (row) => row.room_id === String(room_id) && String(row._id) !== String(registration_id)
-      ).length
-      if (count >= room.capacity) {
+      if (occupants.length >= room.capacity) {
         throw new Error(`${room.name} is full (${room.capacity} beds).`)
       }
       if (
@@ -1903,27 +1999,14 @@ export const assignCampRegistrationRoomWithSecret = mutation({
       }
     }
 
-    const previousRoomId = reg.room_id
+    const now = Date.now()
     await ctx.db.patch(registration_id, {
-      room_id: room_id ? String(room_id) : undefined,
-      updated_at: Date.now(),
+      room_id: destinationId,
+      updated_at: now,
     })
 
-    if (previousRoomId && previousRoomId !== (room_id ? String(room_id) : undefined)) {
-      const previousRoom = await ctx.db.get(
-        'camp_rooms',
-        previousRoomId as import('./_generated/dataModel').Id<'camp_rooms'>
-      )
-      if (previousRoom?.room_leader_id === String(registration_id)) {
-        await ctx.db.patch(previousRoom._id, {
-          room_leader_id: undefined,
-          updated_at: Date.now(),
-        })
-      }
-    }
-
-    if (!room_id) {
-      return await ctx.db.get('camp_registrations', registration_id)
+    if (previousRoom?.room_leader_id === String(registration_id)) {
+      await ctx.db.patch(previousRoom._id, { room_leader_id: undefined, updated_at: now })
     }
 
     return await ctx.db.get('camp_registrations', registration_id)
@@ -1956,6 +2039,8 @@ export const randomAssignCampRoomsWithSecret = mutation({
       .withIndex('by_camp_year', (q) => q.eq('camp_year_id', args.camp_year_id))
       .collect()
     if (rooms.length === 0) throw new Error('Create rooms before running random assignment.')
+    const unlockedRooms = rooms.filter((room) => !room.is_locked)
+    const lockedIds = new Set(rooms.filter((room) => room.is_locked).map((room) => String(room._id)))
 
     const registrations = await ctx.db
       .query('camp_registrations')
@@ -1965,15 +2050,15 @@ export const randomAssignCampRoomsWithSecret = mutation({
     const eligible = registrations.filter((reg) => {
       if (reg.status === 'cancelled') return false
       if (onlyUnassigned && reg.room_id) return false
+      if (reg.room_id && lockedIds.has(reg.room_id)) return false
       return true
     })
 
     shuffleInPlace(eligible)
 
     const occupancy = new Map<string, number>()
-    for (const room of rooms) {
-      const count = registrations.filter((reg) => reg.room_id === String(room._id)).length
-      occupancy.set(String(room._id), count)
+    for (const reg of registrations) {
+      if (reg.room_id) occupancy.set(reg.room_id, (occupancy.get(reg.room_id) ?? 0) + 1)
     }
 
     let assigned = 0
@@ -1981,7 +2066,7 @@ export const randomAssignCampRoomsWithSecret = mutation({
     const now = Date.now()
 
     for (const reg of eligible) {
-      const candidates = rooms.filter((room) => {
+      const candidates = unlockedRooms.filter((room) => {
         const roomId = String(room._id)
         const used = occupancy.get(roomId) ?? 0
         if (used >= room.capacity) return false
@@ -2030,13 +2115,13 @@ export const getCampRegistrationRoomContextWithSecret = query({
       return { room: null, occupants: [], room_leader_id: null }
     }
 
-    const allRegs = await ctx.db
+    const roomRegistrations = await ctx.db
       .query('camp_registrations')
-      .withIndex('by_camp_year', (q) => q.eq('camp_year_id', reg.camp_year_id))
+      .withIndex('by_room', (q) => q.eq('room_id', reg.room_id))
       .collect()
 
-    const occupants = allRegs
-      .filter((row) => row.room_id === String(room._id) && row.status !== 'cancelled')
+    const occupants = roomRegistrations
+      .filter((row) => row.camp_year_id === reg.camp_year_id && row.status !== 'cancelled')
       .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
     return {

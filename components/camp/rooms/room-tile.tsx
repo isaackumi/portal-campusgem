@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { MessageSquare, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, ArrowRightLeft, UserCheck, ExternalLink } from 'lucide-react'
+import { MessageSquare, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, ArrowRightLeft, UserCheck, ExternalLink, Lock, Unlock } from 'lucide-react'
 import type { CampRegistration, CampRoom } from '@/lib/types'
 import { displayName, genderLabel } from '@/lib/camp/rooms-board'
 import { Badge } from '@/components/ui/badge'
@@ -47,6 +47,7 @@ export function RoomTile({
   onMove,
   onSetLeader,
   onEdit,
+  onToggleLock,
   onDelete,
   onSms,
 }: {
@@ -61,6 +62,7 @@ export function RoomTile({
   onMove: (reg: CampRegistration) => void
   onSetLeader: (reg: CampRegistration | null) => void
   onEdit: () => void
+  onToggleLock?: () => void
   onDelete: () => void
   onSms: () => void
 }) {
@@ -76,13 +78,19 @@ export function RoomTile({
         highlight === 'nofit' && 'opacity-50',
         busy && 'pointer-events-none opacity-70'
       )}
-      aria-label={`${room.name}, ${used} of ${room.capacity} beds`}
+      aria-label={`${room.name}, ${used} of ${room.capacity} beds${room.is_locked ? ', locked' : ''}`}
+      aria-busy={busy}
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-semibold text-neutral-900 dark:text-white">{room.name}</h3>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <GenderChip gender={room.gender} />
+            {room.is_locked ? (
+              <Badge variant="warning" className="px-1.5 py-0">
+                <Lock className="h-3 w-3" aria-hidden /> Locked
+              </Badge>
+            ) : null}
             <span className={cn('text-xs tabular-nums', full ? 'font-medium text-amber-700 dark:text-amber-300' : 'text-neutral-500 dark:text-neutral-400')}>
               {full ? 'Full' : `${free} free`} · {used}/{room.capacity}
             </span>
@@ -90,7 +98,7 @@ export function RoomTile({
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="-mr-1.5 -mt-1 h-9 w-9 shrink-0" aria-label={`${room.name} actions`}>
+            <Button variant="ghost" size="icon" className="-mr-1.5 -mt-1 h-9 w-9 shrink-0" disabled={busy} aria-label={`${room.name} actions`}>
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -98,11 +106,17 @@ export function RoomTile({
             <DropdownMenuItem className="min-h-10 gap-2" onSelect={onEdit}>
               <Pencil className="h-4 w-4" /> Edit room
             </DropdownMenuItem>
+            {onToggleLock ? (
+              <DropdownMenuItem className="min-h-10 gap-2" onSelect={onToggleLock}>
+                {room.is_locked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                {room.is_locked ? 'Unlock room' : 'Lock room'}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem className="min-h-10 gap-2" disabled={used === 0} onSelect={onSms}>
               <MessageSquare className="h-4 w-4" /> Text room details
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="min-h-10 gap-2 text-red-600 focus:text-red-700 dark:text-red-400" onSelect={onDelete}>
+            <DropdownMenuItem className="min-h-10 gap-2 text-red-600 focus:text-red-700 dark:text-red-400" disabled={room.is_locked} onSelect={onDelete}>
               <Trash2 className="h-4 w-4" /> Delete room
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -124,7 +138,7 @@ export function RoomTile({
           return (
             <li key={reg.id}>
               <DropdownMenu>
-                <DropdownMenuTrigger className="group flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:hover:bg-white/[0.06]">
+                <DropdownMenuTrigger disabled={busy} className="group flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:hover:bg-white/[0.06]">
                   <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-200">{name}</span>
                   {isLeader ? (
                     <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[11px] font-medium">
@@ -143,7 +157,7 @@ export function RoomTile({
                   <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onSetLeader(isLeader ? null : reg)}>
                     <UserCheck className="h-4 w-4" /> {isLeader ? 'Remove as room leader' : 'Make room leader'}
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onMove(reg)}>
+                  <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onMove(reg)}>
                     <ArrowRightLeft className="h-4 w-4" /> Move to another room
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild className="min-h-10 gap-2">
@@ -152,7 +166,7 @@ export function RoomTile({
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onRemove(reg)}>
+                  <DropdownMenuItem className="min-h-10 gap-2" disabled={room.is_locked} onSelect={() => onRemove(reg)}>
                     <UserMinus className="h-4 w-4" /> Take out of room
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -160,10 +174,11 @@ export function RoomTile({
             </li>
           )
         })}
-        {free > 0 ? (
+        {free > 0 && !room.is_locked ? (
           <li>
             <button
               type="button"
+              disabled={busy}
               onClick={onAddPeople}
               className="flex min-h-9 w-full items-center gap-2 rounded-md border border-dashed border-neutral-300 px-2 py-1 text-sm text-neutral-500 hover:border-brand-400 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-white/15 dark:text-neutral-400 dark:hover:border-brand-400/60 dark:hover:text-brand-300"
             >

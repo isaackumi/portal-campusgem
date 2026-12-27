@@ -26,7 +26,7 @@ import { useAuth } from '@/components/providers'
 import { useSmsPreview } from '@/components/comms/sms-preview'
 import { confirmCampTemplateSms } from '@/components/camp/camp-sms-preview'
 import { PhoneLink, QuickContactButtons } from '@/components/contact/phone-link'
-import { BedDouble, Copy, MessageSquare, Users } from 'lucide-react'
+import { BedDouble, Copy, Lock, MessageSquare, Users } from 'lucide-react'
 
 type Props = {
   registration: CampRegistration
@@ -73,6 +73,7 @@ export function CampRegistrationRoomCard({
   const [roomsLoading, setRoomsLoading] = useState(true)
 
   const room = roomContext?.room ?? null
+  const roomLocked = Boolean(room?.is_locked || yearRooms.find((option) => option.id === registration.room_id)?.is_locked)
   const occupants = roomContext?.occupants ?? []
   const leaderId = roomContext?.room_leader_id ?? null
 
@@ -164,7 +165,7 @@ export function CampRegistrationRoomCard({
 
   async function handleRoomAssign(value: string) {
     const roomId = value === '__none__' ? null : value
-    if (roomId === (registration.room_id ?? null)) return
+    if (roomLocked || roomId === (registration.room_id ?? null)) return
     setSavingRoom(true)
     const { error } = await campService.assignRegistrationRoom({
       registration_id: registration.id,
@@ -216,6 +217,11 @@ export function CampRegistrationRoomCard({
                   </Link>
                   .
                 </div>
+              ) : roomLocked ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
+                  <Badge variant="warning"><Lock className="h-3 w-3" aria-hidden /> Room locked</Badge>
+                  <Link href={roomsHref} className="text-sm font-medium underline">Manage rooms</Link>
+                </div>
               ) : (
                 <Select
                   value={registration.room_id ?? '__none__'}
@@ -228,11 +234,12 @@ export function CampRegistrationRoomCard({
                   <SelectContent>
                     <SelectItem value="__none__">Not assigned</SelectItem>
                     {yearRooms.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
+                      <SelectItem key={option.id} value={option.id} disabled={option.is_locked}>
                         {option.name}
                         {option.building ? ` · ${option.building}` : ''}
                         {option.gender ? ` · ${option.gender}` : ''}
                         {` · ${option.capacity} beds`}
+                        {option.is_locked ? ' · Locked' : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>

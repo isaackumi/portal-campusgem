@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Search } from 'lucide-react'
+import { Check, Lock, Search } from 'lucide-react'
 import type { CampRegistration, CampRoom } from '@/lib/types'
 import { displayName, genderLabel, personMatches, rankRoomsFor, roomMatches } from '@/lib/camp/rooms-board'
 import { Button } from '@/components/ui/button'
@@ -64,6 +64,7 @@ export function PickRoomDialog({
     [rooms, query, occupancy, single]
   )
   const title = people.length === 1 ? `Room for ${displayName(people[0]!)}` : `Room for ${people.length} people`
+  const lockedRoom = rooms.find((room) => room.is_locked && leaving.has(room.id))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -71,7 +72,9 @@ export function PickRoomDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {single?.sex ? `${genderLabel(single.sex)}' and mixed rooms first. ` : ''}Rooms that already have people come first, so rooms fill up.
+            {lockedRoom
+              ? `Unlock ${lockedRoom.name} before moving its campers.`
+              : "Rooms with space and matching gender are shown first."}
           </DialogDescription>
         </DialogHeader>
         <SearchBox value={query} onChange={setQuery} placeholder="Search rooms or buildings" />
@@ -86,7 +89,7 @@ export function PickRoomDialog({
               const wrongGender = Boolean(
                 room.gender && room.gender !== 'Mixed' && people.some((p) => p.sex && p.sex !== room.gender)
               )
-              const disabled = sameRoom || !enough
+              const disabled = sameRoom || !enough || room.is_locked || Boolean(lockedRoom)
               return (
                 <li key={room.id}>
                   <button
@@ -105,7 +108,7 @@ export function PickRoomDialog({
                       </span>
                       <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
                         {room.building ? `${room.building} · ` : ''}
-                        {sameRoom ? 'Already here' : !enough ? `Not enough beds (${Math.max(0, free)} free)` : `${free} of ${room.capacity} beds free`}
+                        {room.is_locked ? 'Locked' : sameRoom ? 'Already here' : !enough ? `Not enough beds (${Math.max(0, free)} free)` : `${free} of ${room.capacity} beds free`}
                       </span>
                       {wrongGender && !disabled ? (
                         <span className="block text-xs text-amber-700 dark:text-amber-300">This is a {genderLabel(room.gender).toLowerCase()}&apos;s room</span>
@@ -168,6 +171,10 @@ export function AddPeopleDialog({
 
   if (!room) return null
   const full = picked.length >= freeBeds
+  const canAdd = !room.is_locked && picked.length > 0 && picked.length <= freeBeds && picked.every((id) => {
+    const person = people.find((p) => p.id === id)
+    return person && !(person.room_id && roomsById.get(person.room_id)?.is_locked)
+  })
 
   function toggle(id: string) {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : full ? prev : [...prev, id]))
@@ -179,8 +186,9 @@ export function AddPeopleDialog({
         <DialogHeader>
           <DialogTitle>Add to {room.name}</DialogTitle>
           <DialogDescription>
-            {freeBeds} {freeBeds === 1 ? 'bed' : 'beds'} free · {genderLabel(room.gender)}
-            {room.building ? ` · ${room.building}` : ''}
+            {room.is_locked
+              ? 'Unlock this room to add campers.'
+              : [`${freeBeds} ${freeBeds === 1 ? 'bed' : 'beds'} free`, genderLabel(room.gender), room.building].filter(Boolean).join(' · ')}
           </DialogDescription>
         </DialogHeader>
         <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone, school or hall" />
@@ -210,6 +218,7 @@ export function AddPeopleDialog({
             list.map((p) => {
               const on = picked.includes(p.id)
               const current = p.room_id ? roomsById.get(p.room_id) : null
+              const disabled = room.is_locked || (!on && (full || current?.is_locked))
               const mismatch = Boolean(room.gender && room.gender !== 'Mixed' && p.sex && p.sex !== room.gender)
               return (
                 <li key={p.id}>
@@ -217,21 +226,23 @@ export function AddPeopleDialog({
                     className={cn(
                       'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5',
                       on ? 'bg-brand-50 dark:bg-brand-400/10' : 'hover:bg-neutral-100 dark:hover:bg-white/[0.06]',
-                      !on && full && 'cursor-not-allowed opacity-50'
+                      disabled && 'cursor-not-allowed opacity-50'
                     )}
                   >
-                    <Checkbox checked={on} disabled={!on && full} onCheckedChange={() => toggle(p.id)} />
+                    <Checkbox checked={on} disabled={disabled} onCheckedChange={() => toggle(p.id)} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-neutral-900 dark:text-neutral-100">{displayName(p)}</span>
                       <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
                         {[p.sex, p.role, p.address_school_work || p.residence].filter(Boolean).join(' · ')}
-                        {current ? ` · now in ${current.name}` : ''}
+                        {current ? ` · ${current.name}${current.is_locked ? ' (locked)' : ''}` : ''}
                       </span>
                       {mismatch ? (
                         <span className="block text-xs text-amber-700 dark:text-amber-300">This is a {genderLabel(room.gender).toLowerCase()}&apos;s room</span>
                       ) : null}
                     </span>
-                    {on ? <Check className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden /> : null}
+                    {current?.is_locked ? <Lock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : on ? (
+                      <Check className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden />
+                    ) : null}
                   </label>
                 </li>
               )
@@ -242,7 +253,7 @@ export function AddPeopleDialog({
           <Button variant="outline" className="h-11" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="h-11" disabled={picked.length === 0} onClick={() => onAdd(picked)}>
+          <Button className="h-11" disabled={!canAdd} onClick={() => onAdd(picked)}>
             {picked.length === 0 ? 'Choose people' : `Add ${picked.length} to ${room.name}`}
           </Button>
         </DialogFooter>

@@ -42,10 +42,11 @@ export function roomMatches(room: CampRoom, query: string): boolean {
   return q.split(/\s+/).every((w) => hay.includes(w))
 }
 
-export type RoomFit = 'ok' | 'full' | 'gender'
+export type RoomFit = 'ok' | 'full' | 'gender' | 'locked'
 
 /** Can this person go in this room? Rooms marked Male / Female only take that sex. */
 export function roomFit(room: CampRoom, occupied: number, reg?: Pick<CampRegistration, 'sex'> | null): RoomFit {
+  if (room.is_locked) return 'locked'
   if (occupied >= room.capacity) return 'full'
   if (reg?.sex && room.gender && room.gender !== 'Mixed' && room.gender !== reg.sex) return 'gender'
   return 'ok'
@@ -67,7 +68,7 @@ export function rankRoomsFor(
   occupancy: ReadonlyMap<string, number>,
   reg?: Pick<CampRegistration, 'sex'> | null
 ): Array<{ room: CampRoom; occupied: number; fit: RoomFit }> {
-  const order: Record<RoomFit, number> = { ok: 0, gender: 1, full: 2 }
+  const order: Record<RoomFit, number> = { ok: 0, gender: 1, full: 2, locked: 3 }
   return rooms
     .map((room) => {
       const occupied = occupancy.get(room.id) ?? 0

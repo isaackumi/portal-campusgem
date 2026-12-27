@@ -1016,6 +1016,7 @@ export interface CampRoom {
   gender?: CampRoomGender
   notes?: string
   room_leader_id?: string
+  is_locked?: boolean
   created_at: string
   updated_at: string
   /** Populated in admin views */
@@ -1147,6 +1148,12 @@ export interface CampSessionAttendance {
   check_in_method?: 'qr' | 'manual' | 'code' | 'arrival'
   registration?: CampRegistration
   activity?: CampActivity
+}
+
+export interface CampCheckInAttendance {
+  session_registration_ids: string[]
+  attended_registration_ids: string[]
+  recent: CampSessionAttendance[]
 }
 
 export type ChurchFormStatus = 'draft' | 'published' | 'closed'

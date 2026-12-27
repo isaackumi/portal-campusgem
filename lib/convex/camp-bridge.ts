@@ -5,6 +5,7 @@ import { api } from '@/convex/_generated/api'
 import type { Id } from '@/convex/_generated/dataModel'
 import type {
   AppUser,
+  CampCheckInAttendance,
   CampCommunication,
   CampInteraction,
   CampRegistration,
@@ -876,6 +877,31 @@ export async function fetchCampSessionAttendancesForActivityFromConvex(
     .filter((a): a is import('@/lib/types').CampSessionAttendance => a != null)
 }
 
+export async function ensureDailyCampSessionsInConvex(campYearId: string, date: string) {
+  return getConvexHttpClient().mutation(api.camp.ensureDailyCampSessionsWithSecret, {
+    secret: requireCampAdminSecret(),
+    camp_year_id: campYearId as Id<'camp_years'>,
+    date,
+  })
+}
+
+export async function fetchCampCheckInAttendanceFromConvex(
+  campYearId: string,
+  activityId?: string
+): Promise<CampCheckInAttendance> {
+  const snapshot = await getConvexHttpClient().query(api.camp.getCampCheckInAttendanceWithSecret, {
+    secret: requireCampAdminSecret(),
+    camp_year_id: campYearId,
+    activity_id: activityId,
+  })
+  return {
+    ...snapshot,
+    recent: snapshot.recent
+      .map((doc) => convexSessionAttendanceDocToCampSessionAttendance(doc))
+      .filter((row): row is CampCheckInAttendance['recent'][number] => row != null),
+  }
+}
+
 export function convexCampRoomDocToCampRoom(
   doc: Record<string, unknown> | null | undefined
 ): import('@/lib/types').CampRoom | null {
@@ -897,6 +923,7 @@ export function convexCampRoomDocToCampRoom(
         : undefined,
     notes: doc.notes != null ? String(doc.notes) : undefined,
     room_leader_id: doc.room_leader_id != null ? String(doc.room_leader_id) : undefined,
+    is_locked: doc.is_locked === true,
     created_at: iso(ct) || new Date().toISOString(),
     updated_at: iso(ut) || iso(ct) || new Date().toISOString(),
   }
@@ -939,6 +966,7 @@ export async function updateCampRoomInConvex(
     capacity?: number
     gender?: import('@/lib/types').CampRoomGender | null
     notes?: string
+    is_locked?: boolean
   }
 ): Promise<import('@/lib/types').CampRoom> {
   const client = getConvexHttpClient()
@@ -950,6 +978,7 @@ export async function updateCampRoomInConvex(
     capacity: patch.capacity,
     gender: patch.gender === null ? undefined : patch.gender,
     notes: patch.notes,
+    is_locked: patch.is_locked,
   })) as Record<string, unknown>
   const room = convexCampRoomDocToCampRoom(doc)
   if (!room) throw new Error('Failed to update room')

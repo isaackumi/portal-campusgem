@@ -1341,66 +1341,20 @@ export async function ensureDailyCampSessionsAction(input: {
   await guard('camp.manage')
   requireConvexEnv()
   try {
-    const {
-      CAMP_DAILY_SESSION_META,
-      CAMP_DAILY_SESSION_PERIODS,
-      matchDailySessionPeriod,
-      todayIsoDate,
-    } = await import('@/lib/camp/daily-sessions')
-    const { mapRawCampActivity } = await import('@/lib/camp/activity-display')
+    const { todayIsoDate } = await import('@/lib/camp/daily-sessions')
+    const { ensureDailyCampSessionsInConvex } = await import('@/lib/convex/camp-bridge')
     const date = input.date?.trim() || todayIsoDate()
-    const { data: existing, error: listError } = await loadCampActivitiesForYear(input.camp_year_id)
-    if (listError) return { data: null, error: listError }
-
-    const dayActivities = (existing ?? [])
-      .map((row) => mapRawCampActivity(row as Record<string, unknown>))
-      .filter((a): a is NonNullable<typeof a> => a != null && a.date === date)
-
-    const byPeriod = new Map<string, NonNullable<(typeof dayActivities)[number]>>()
-    for (const activity of dayActivities) {
-      const period = matchDailySessionPeriod(activity)
-      if (period && !byPeriod.has(period)) byPeriod.set(period, activity)
-    }
-
-    let created = 0
-    for (const period of CAMP_DAILY_SESSION_PERIODS) {
-      if (byPeriod.has(period)) continue
-      const meta = CAMP_DAILY_SESSION_META[period]
-      const { data, error } = await createCampActivityRecord({
-        camp_year_id: input.camp_year_id,
-        title: meta.title,
-        description:
-          'Daily camp presence check. Record who is on site for this session as attendance evidence.',
-        activity_type: 'session',
-        date,
-        start_time: meta.start_time,
-        end_time: meta.end_time,
-        status: 'scheduled',
-        attendance_count: 0,
-        metadata: { daily_period: period, evidence: true },
+    const data = await ensureDailyCampSessionsInConvex(input.camp_year_id, date)
+    if (data.created) {
+      revalidatePath('/admin/camp-meeting/activities')
+      await logActivity({
+        category: 'camp',
+        action: 'camp.sessions_prepare',
+        summary: `Prepared ${data.created} daily camp sessions for ${date}`,
+        target: { type: 'camp_year', id: input.camp_year_id },
       })
-      if (error || !data) {
-        return { data: null, error: error ?? `Failed to create ${meta.title}` }
-      }
-      const mapped = mapRawCampActivity(data as Record<string, unknown>)
-      if (mapped) byPeriod.set(period, mapped)
-      created += 1
     }
-
-    revalidatePath('/admin/camp-meeting/scan')
-    revalidatePath('/admin/camp-meeting/activities')
-
-    return {
-      data: {
-        date,
-        created,
-        sessions: CAMP_DAILY_SESSION_PERIODS.map((period) => {
-          const activity = byPeriod.get(period)!
-          return { id: activity.id, period, title: activity.title }
-        }),
-      },
-      error: null,
-    }
+    return { data, error: null }
   } catch (error: unknown) {
     return {
       data: null,
@@ -1740,14 +1694,20 @@ export async function recordCampSessionCheckIn(args: {
   } | null
   error: string | null
 }> {
-  await guard('camp.manage')
+  const user = await guard('camp.manage')
   requireConvexEnv()
   try {
     const { recordCampSessionCheckInInConvex } = await import('@/lib/convex/camp-bridge')
-    const data = await recordCampSessionCheckInInConvex(args)
-    revalidatePath('/admin/camp-meeting/scan')
-    revalidatePath('/admin/camp-meeting/registrations')
-    await logActivity({ category: 'camp', action: 'camp.check_in', summary: 'Checked someone in at camp' })
+    const data = await recordCampSessionCheckInInConvex({ ...args, performed_by: user?.id ?? args.performed_by })
+    if (!data.already_checked_in) {
+      revalidatePath('/admin/camp-meeting/registrations')
+      await logActivity({
+        category: 'camp',
+        action: 'camp.check_in',
+        summary: 'Checked someone in at camp',
+        actor: user ? { id: user.id, name: user.full_name } : undefined,
+      })
+    }
     return { data, error: null }
   } catch (error: unknown) {
     return {
@@ -1793,6 +1753,27 @@ export async function getCampRooms(campYearId: string): Promise<{
   }
 }
 
+export async function getCampRoomBoard(campYearId: string): Promise<{
+  data: { rooms: import('@/lib/types').CampRoom[]; registrations: CampRegistration[] } | null
+  error: string | null
+}> {
+  await guard('camp.view')
+  requireConvexEnv()
+  try {
+    const { fetchCampRoomsFromConvex, fetchRegistrationsFromConvex } = await import('@/lib/convex/camp-bridge')
+    const [rooms, registrations] = await Promise.all([
+      fetchCampRoomsFromConvex(campYearId),
+      fetchRegistrationsFromConvex(campYearId),
+    ])
+    return { data: { rooms, registrations }, error: null }
+  } catch (error: unknown) {
+    return {
+      data: null,
+      error: error instanceof Error ? error.message : 'Failed to load room assignments',
+    }
+  }
+}
+
 export async function createCampRoom(input: {
   camp_year_id: string
   name: string
@@ -1824,6 +1805,7 @@ export async function updateCampRoom(
     capacity?: number
     gender?: import('@/lib/types').CampRoomGender | null
     notes?: string
+    is_locked?: boolean
   }
 ): Promise<{ data: import('@/lib/types').CampRoom | null; error: string | null }> {
   await guard('camp.manage')
@@ -1832,6 +1814,14 @@ export async function updateCampRoom(
     const { updateCampRoomInConvex } = await import('@/lib/convex/camp-bridge')
     const data = await updateCampRoomInConvex(id, patch)
     revalidatePath('/admin/camp-meeting/rooms')
+    if (patch.is_locked !== undefined) {
+      await logActivity({
+        category: 'camp',
+        action: patch.is_locked ? 'camp.room_lock' : 'camp.room_unlock',
+        summary: `${patch.is_locked ? 'Locked' : 'Unlocked'} ${data.name}`,
+        target: { type: 'camp_room', id, label: data.name },
+      })
+    }
     return { data, error: null }
   } catch (error: unknown) {
     return {

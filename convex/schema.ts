@@ -456,6 +456,7 @@ export default defineSchema({
     .index('by_camp_year_phone', ['camp_year_id', 'phone'])
     .index('by_camp_year_email', ['camp_year_id', 'email'])
     .index('by_camp_year_check_in_code', ['camp_year_id', 'check_in_code'])
+    .index('by_room', ['room_id'])
     .index('by_qr_code', ['qr_code'])
     .index('by_phone', ['phone'])
     .index('by_email', ['email']),
@@ -498,7 +499,9 @@ export default defineSchema({
     metadata: v.optional(v.any()),
     created_by: v.optional(v.string()),
     updated_at: v.number(),
-  }).index('by_camp_year', ['camp_year_id']),
+  })
+    .index('by_camp_year', ['camp_year_id'])
+    .index('by_camp_year_date', ['camp_year_id', 'date']),
 
   /** Lodging rooms for a camp year — admin-created or auto-filled. */
   camp_rooms: defineTable({
@@ -510,6 +513,7 @@ export default defineSchema({
     notes: v.optional(v.string()),
     /** Registration id of the room leader / head camper */
     room_leader_id: v.optional(v.string()),
+    is_locked: v.optional(v.boolean()),
     updated_at: v.number(),
   }).index('by_camp_year', ['camp_year_id']),
 

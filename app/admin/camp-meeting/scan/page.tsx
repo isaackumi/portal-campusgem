@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { checkInError } from '@/convex/lib/states/campRegistration'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { CameraQrScanner } from '@/components/camera-qr-scanner'
-import { campService } from '@/lib/services/camp-service'
-import { ensureDailyCampSessionsAction, getActiveCampYear } from '@/lib/actions/camp'
+import { ensureDailyCampSessionsAction } from '@/lib/actions/camp'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -29,7 +29,7 @@ import {
   CloudOff,
   UploadCloud,
 } from 'lucide-react'
-import { CampActivity, CampRegistration, CampSessionAttendance, CampYear } from '@/lib/types'
+import type { CampActivity, CampCheckInAttendance, CampRegistration, CampSessionAttendance, CampYear } from '@/lib/types'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/components/providers'
 import { cn } from '@/lib/utils'
@@ -37,25 +37,24 @@ import { CampManualCheckInPanel } from '@/components/camp/camp-manual-check-in-p
 import { CampQuickCodeCheckIn } from '@/components/camp/camp-quick-code-check-in'
 import { PhoneLink, QuickContactButtons } from '@/components/contact/phone-link'
 import { findCampRegistrationFromScan } from '@/lib/camp/resolve-registration-from-scan'
-import { mapRawCampActivity, sortCampActivities } from '@/lib/camp/activity-display'
 import {
   CAMP_DAILY_SESSION_META,
   CAMP_DAILY_SESSION_PERIODS,
   type CampDailySessionPeriod,
-  isSuggestedDailySessionPeriod,
   matchDailySessionPeriod,
   suggestDailySessionPeriod,
   todayIsoDate,
 } from '@/lib/camp/daily-sessions'
 import { formatRelativeWhen } from '@/lib/camp/relative-time'
 import { recordCampCheckInOrQueue, useCampOfflineQueue } from '@/components/camp/use-camp-offline-queue'
-import { queuedRegistrationIds } from '@/lib/camp/offline-checkin-queue'
-import { loadCampDeskSnapshot, saveCampDeskSnapshot } from '@/lib/camp/offline-lookup-cache'
+import { loadCampDeskSnapshot, saveCampDeskSnapshot, type CampDeskSnapshot } from '@/lib/camp/offline-lookup-cache'
+import { applyCampCheckIns, buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
+import { useSingleFlight } from '@/lib/hooks/use-single-flight'
+import { CampCheckInFollowUp } from '@/components/camp/camp-check-in-follow-up'
 
 interface RecentCheckIn {
   id: string
   full_name: string
-  role: string
   checked_in_at: string
 }
 
@@ -65,52 +64,81 @@ const PERIOD_ICONS: Record<CampDailySessionPeriod, typeof Sunrise> = {
   evening: Moon,
 }
 
+type DeskData = {
+  campYear: CampYear | null
+  activities: CampActivity[]
+  registrations: CampRegistration[]
+}
+
+const EMPTY_ACTIVITIES: CampActivity[] = []
+const EMPTY_REGISTRATIONS: CampRegistration[] = []
+const ATTENDANCE_REFRESH_MS = 5_000
+const DESK_REFRESH_MS = 45_000
+
+class DeskRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+async function fetchDeskData<T>(params: URLSearchParams, signal: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/camp/check-in?${params}`, { signal, cache: 'no-store' })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new DeskRequestError(body?.error ?? 'Could not load camp check-in data.', response.status)
+  }
+  return response.json()
+}
+
 export default function CampScannerPage() {
   const router = useRouter()
   const { toast } = useToast()
-  const { user } = useAuth()
-  const [campYear, setCampYear] = useState<CampYear | null>(null)
-  const [activities, setActivities] = useState<CampActivity[]>([])
-  const [selectedActivityId, setSelectedActivityId] = useState<string>('')
+  const { user, can, loading: authLoading } = useAuth()
+  const queryClient = useQueryClient()
+  const canManageCamp = can('camp.manage')
   const [sessionDate, setSessionDate] = useState(todayIsoDate)
-  const [ensuringSessions, setEnsuringSessions] = useState(false)
-  const [periodOverride, setPeriodOverride] = useState(false)
+  const [periodOverride, setPeriodOverride] = useState<CampDailySessionPeriod | null>(null)
   const [showMoreTools, setShowMoreTools] = useState(false)
   const [moreTool, setMoreTool] = useState<'code' | 'qr' | 'arrival'>('code')
-  const [suggestedPeriod, setSuggestedPeriod] = useState<CampDailySessionPeriod>(() =>
-    suggestDailySessionPeriod()
-  )
+  const [suggestedPeriod, setSuggestedPeriod] = useState(suggestDailySessionPeriod)
   const [scanResult, setScanResult] = useState<{
     success: boolean
     message: string
     data?: CampRegistration
   } | null>(null)
-  const [registrations, setRegistrations] = useState<CampRegistration[]>([])
-  /**
-   * Who is already in a session, tagged with the session it was loaded for. Only the list for the
-   * selected session counts, so a slow or offline load can never pass one session's list off as
-   * another's ("Already checked in" for someone who isn't).
-   */
-  const [attendanceState, setAttendanceState] = useState<{ activityId: string; rows: CampSessionAttendance[] }>({ activityId: '', rows: [] })
-  const [loading, setLoading] = useState(true)
   const [scanPaused, setScanPaused] = useState(false)
   const lastScannedRef = useRef<string | null>(null)
-  /** True while a scan is being saved: later reads wait their turn (no two check-ins at once). */
   const scanBusyRef = useRef(false)
-  /** The current scan's "clear the result" timers, cancelled when the next scan starts. */
   const scanTimersRef = useRef<number[]>([])
-  /** Set when the desk data came from this phone's cache (loaded offline). */
-  const [cachedAt, setCachedAt] = useState<number | null>(null)
-  const refreshRef = useRef<() => void>(() => {})
+  const [cachedDesk, setCachedDesk] = useState<CampDeskSnapshot | null | undefined>(undefined)
+  const preparedDateRef = useRef<string | null>(null)
+  const { isBusy: ensuringSessions, run: runSessionPreparation } = useSingleFlight()
+
+  const refreshAttendance = useCallback(async (confirmed: CampSessionAttendance[] = []) => {
+    const queryKey = ['camp-check-in', 'attendance', user?.id]
+    await queryClient.cancelQueries({ queryKey })
+    if (confirmed.length) {
+      for (const [key, snapshot] of queryClient.getQueriesData<CampCheckInAttendance>({ queryKey })) {
+        if (!snapshot) continue
+        queryClient.setQueryData(key, applyCampCheckIns(
+          snapshot,
+          confirmed.filter((row) => row.camp_year_id === key[3]),
+          String(key[4] ?? '')
+        ))
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey })
+  }, [queryClient, user?.id])
 
   const offline = useCampOfflineQueue({
-    autoSync: true,
+    autoSync: canManageCamp,
     onSynced: (summary) => {
       if (summary.synced > 0) {
         toast({
           title: 'Synced',
-          description: `${summary.synced} check-in${summary.synced === 1 ? '' : 's'} saved on this phone ${summary.synced === 1 ? 'is' : 'are'} now on the server.`,
+          description: `${summary.synced} check-in${summary.synced === 1 ? ' is' : 's are'} now on the server.`,
         })
+        void refreshAttendance()
       }
       if (summary.failed > 0) {
         toast({
@@ -119,14 +147,46 @@ export default function CampScannerPage() {
           description: `${summary.failed} need attention. See the list on this page.`,
         })
       }
-      refreshRef.current()
     },
   })
 
-  const selectedActivity = useMemo(
-    () => activities.find((a) => a.id === selectedActivityId) ?? null,
-    [activities, selectedActivityId]
-  )
+  const deskQuery = useQuery({
+    queryKey: ['camp-check-in', 'desk', user?.id],
+    queryFn: ({ signal }) => fetchDeskData<DeskData>(new URLSearchParams(), signal),
+    enabled: canManageCamp && offline.online,
+    staleTime: 15_000,
+    refetchInterval: DESK_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: 'always',
+    retry: false,
+  })
+  const refetchDesk = deskQuery.refetch
+  const accessDenied = !canManageCamp || (deskQuery.error instanceof DeskRequestError && deskQuery.error.status === 401)
+  const desk = accessDenied ? null : deskQuery.data ?? cachedDesk
+  const campYear = desk?.campYear ?? null
+  const activities = desk?.activities ?? EMPTY_ACTIVITIES
+  const registrations = desk?.registrations ?? EMPTY_REGISTRATIONS
+  const cachedAt = desk && !deskQuery.data ? cachedDesk?.saved_at ?? null : null
+
+  useEffect(() => {
+    if (accessDenied || deskQuery.data || (offline.online && !deskQuery.isError)) return
+    let current = true
+    void loadCampDeskSnapshot().then((snapshot) => {
+      if (current) setCachedDesk(snapshot)
+    })
+    return () => {
+      current = false
+    }
+  }, [accessDenied, deskQuery.data, deskQuery.isError, offline.online])
+
+  useEffect(() => {
+    if (accessDenied || !deskQuery.data?.campYear) return
+    void saveCampDeskSnapshot({
+      campYear: deskQuery.data.campYear,
+      activities: deskQuery.data.activities,
+      registrations: deskQuery.data.registrations,
+    })
+  }, [accessDenied, deskQuery.data])
 
   const dailySessionsForDate = useMemo(() => {
     const byPeriod = new Map<CampDailySessionPeriod, CampActivity>()
@@ -138,224 +198,78 @@ export default function CampScannerPage() {
     return byPeriod
   }, [activities, sessionDate])
 
-  const selectedPeriod = useMemo(
-    () => (selectedActivity ? matchDailySessionPeriod(selectedActivity) : null),
-    [selectedActivity]
+  const selectedActivity = dailySessionsForDate.get(periodOverride ?? suggestedPeriod)
+    ?? CAMP_DAILY_SESSION_PERIODS.map((period) => dailySessionsForDate.get(period)).find(Boolean)
+    ?? activities.find((activity) => activity.date === sessionDate)
+  const selectedActivityId = selectedActivity?.id ?? ''
+  const selectedPeriod = selectedActivity ? matchDailySessionPeriod(selectedActivity) : null
+  const campYearId = campYear?.id
+
+  const attendanceQuery = useQuery({
+    queryKey: ['camp-check-in', 'attendance', user?.id, campYearId, selectedActivityId],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ year: campYearId! })
+      if (selectedActivityId) params.set('session', selectedActivityId)
+      return fetchDeskData<CampCheckInAttendance>(params, signal)
+    },
+    enabled: !accessDenied && offline.online && Boolean(campYearId),
+    refetchInterval: (query) => query.state.error instanceof DeskRequestError && query.state.error.status === 401
+      ? false
+      : ATTENDANCE_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: 'always',
+    retry: false,
+  })
+
+  const campActivityIds = useMemo(() => new Set(activities.map((activity) => activity.id)), [activities])
+  const roster = useMemo(
+    () => buildCampCheckInRoster(registrations, attendanceQuery.data, offline.queue, campYearId, selectedActivityId, campActivityIds),
+    [registrations, attendanceQuery.data, offline.queue, campYearId, selectedActivityId, campActivityIds]
   )
+  const { sessionCheckedInIds, queuedIds } = roster
 
-  const queuedIds = useMemo(
-    () => queuedRegistrationIds(offline.queue, selectedActivityId),
-    [offline.queue, selectedActivityId]
-  )
-
-  // Saved-on-this-phone check-ins count as present so nobody is queued twice.
-  const sessionAttendances = useMemo(
-    () => (attendanceState.activityId === selectedActivityId ? attendanceState.rows : []),
-    [attendanceState, selectedActivityId]
-  )
-  const selectedActivityRef = useRef(selectedActivityId)
-  selectedActivityRef.current = selectedActivityId
-
-  const sessionCheckedInIds = useMemo(
-    () => new Set([...sessionAttendances.map((row) => row.registration_id), ...Array.from(queuedIds)]),
-    [sessionAttendances, queuedIds]
-  )
-
-  const activeCampers = useMemo(
-    () => registrations.filter((r) => r.status !== 'cancelled'),
-    [registrations]
-  )
-
-  const sessionStats = useMemo(() => {
-    const total = activeCampers.length
-    const checkedInSession = activeCampers.filter((r) => sessionCheckedInIds.has(r.id)).length
-    return {
-      totalRegistrations: total,
-      checkedInSession,
-      remaining: Math.max(0, total - checkedInSession),
-      percentage: total > 0 ? Math.round((checkedInSession / total) * 100) : 0,
-    }
-  }, [activeCampers, sessionCheckedInIds])
-
-  const missingCampers = useMemo(
-    () =>
-      activeCampers
-        .filter((r) => !sessionCheckedInIds.has(r.id))
-        .sort((a, b) =>
-          (a.full_name || `${a.first_name} ${a.last_name}`).localeCompare(
-            b.full_name || `${b.first_name} ${b.last_name}`
-          )
-        ),
-    [activeCampers, sessionCheckedInIds]
-  )
-
-  const loadSessionAttendances = useCallback(async (activityId: string) => {
-    const { data, error } = await campService.getSessionAttendancesForActivity(activityId)
-    // Offline: keep what is on screen for this session rather than wiping it. A reply for a
-    // session that is no longer selected is dropped.
-    if (!error && selectedActivityRef.current === activityId) setAttendanceState({ activityId, rows: data ?? [] })
-  }, [])
-
-  const loadRegistrations = useCallback(async (yearId: string) => {
-    const { data: campRegs } = await campService.getCampRegistrations(yearId)
-    if (campRegs) setRegistrations(campRegs)
-  }, [])
-
-  const applySuggestedPeriod = useCallback(
-    (list: CampActivity[], date: string, suggested: CampDailySessionPeriod) => {
-      const byPeriod = new Map<CampDailySessionPeriod, CampActivity>()
-      for (const activity of list) {
-        if (activity.date !== date) continue
-        const period = matchDailySessionPeriod(activity)
-        if (period && !byPeriod.has(period)) byPeriod.set(period, activity)
+  const prepareSessions = useCallback(async (yearId: string, date: string, notify = false) => {
+    await runSessionPreparation(date, async () => {
+      const { data, error } = await ensureDailyCampSessionsAction({ camp_year_id: yearId, date })
+        .catch(() => ({ data: null, error: 'Could not reach the server.' }))
+      if (error) {
+        if (notify) toast({ variant: 'destructive', title: 'Could not prepare sessions', description: error })
+        return
       }
-      const pick =
-        byPeriod.get(suggested) ??
-        CAMP_DAILY_SESSION_PERIODS.map((p) => byPeriod.get(p)).find(Boolean) ??
-        list.find((a) => a.date === date) ??
-        list[0]
-      return pick?.id ?? ''
-    },
-    []
-  )
+      if (notify && data?.created) toast({ title: 'Daily sessions ready' })
+      await refetchDesk()
+    })
+  }, [refetchDesk, runSessionPreparation, toast])
 
-  const loadActivities = useCallback(
-    async (yearId: string, date: string, opts?: { keepOverride?: boolean }) => {
-      const { data, error } = await campService.getCampActivities(yearId)
-      if (error || !data) return // offline: keep the sessions already loaded
-      const mapped = data
-        .map((row) => mapRawCampActivity(row as Record<string, unknown>))
-        .filter((a): a is CampActivity => a != null)
-      const sorted = sortCampActivities(mapped)
-      setActivities(sorted)
-      const suggested = suggestDailySessionPeriod()
-      setSuggestedPeriod(suggested)
-      setSelectedActivityId((prev) => {
-        if (opts?.keepOverride && periodOverride && prev && sorted.some((a) => a.id === prev)) {
-          return prev
-        }
-        return applySuggestedPeriod(sorted, date, suggested)
-      })
-    },
-    [applySuggestedPeriod, periodOverride]
-  )
-
-  const ensureDailySessions = useCallback(
-    async (yearId: string, date: string, notify = false) => {
-      setEnsuringSessions(true)
-      try {
-        const { data, error } = await ensureDailyCampSessionsAction({
-          camp_year_id: yearId,
-          date,
-        }).catch(() => ({ data: null, error: navigator.onLine === false ? null : 'Could not reach the server.' }))
-        if (notify) {
-          if (error) {
-            toast({
-              variant: 'destructive',
-              title: 'Could not prepare daily sessions',
-              description: error,
-            })
-          } else if (data && data.created > 0) {
-            toast({
-              title: 'Daily sessions ready',
-              description: `Created ${data.created} session${data.created === 1 ? '' : 's'} for ${date}.`,
-            })
-          }
-        }
-        await loadActivities(yearId, date)
-      } finally {
-        setEnsuringSessions(false)
-      }
-    },
-    [loadActivities, toast]
-  )
-
-  const refreshCheckInData = useCallback(async () => {
-    if (!campYear) return
-    await loadRegistrations(campYear.id)
-    if (selectedActivityId) {
-      await loadSessionAttendances(selectedActivityId)
-    }
-  }, [campYear, loadRegistrations, loadSessionAttendances, selectedActivityId])
-  refreshRef.current = () => void refreshCheckInData()
-
-  // Online data → cache for offline lookups (id, name, code, phone per camper).
   useEffect(() => {
-    if (!campYear || cachedAt != null || registrations.length === 0 || activities.length === 0) return
-    void saveCampDeskSnapshot({ campYear, activities, registrations })
-  }, [campYear, activities, registrations, cachedAt])
+    if (!campYearId || accessDenied || !offline.online || !deskQuery.data || ensuringSessions) return
+    if (dailySessionsForDate.size === CAMP_DAILY_SESSION_PERIODS.length) return
+    const key = `${campYearId}/${sessionDate}`
+    if (preparedDateRef.current === key) return
+    preparedDateRef.current = key
+    void prepareSessions(campYearId, sessionDate)
+  }, [campYearId, accessDenied, dailySessionsForDate, deskQuery.data, ensuringSessions, offline.online, prepareSessions, sessionDate])
+
+  const refreshCheckInData = useCallback(() => {
+    void refetchDesk()
+    void refreshAttendance()
+  }, [refetchDesk, refreshAttendance])
 
   function selectPeriod(period: CampDailySessionPeriod) {
-    const activity = dailySessionsForDate.get(period)
-    if (!activity) return
-    const suggested = suggestDailySessionPeriod()
-    setSuggestedPeriod(suggested)
-    setPeriodOverride(period !== suggested)
-    setSelectedActivityId(activity.id)
-    if (period !== suggested) {
+    if (!dailySessionsForDate.has(period)) return
+    setPeriodOverride(period === suggestedPeriod ? null : period)
+    if (period !== suggestedPeriod) {
       toast({
         title: `Switched to ${CAMP_DAILY_SESSION_META[period].label}`,
-        description: `Clock suggests ${CAMP_DAILY_SESSION_META[suggested].label} right now. Double-check before marking people present.`,
+        description: `Clock suggests ${CAMP_DAILY_SESSION_META[suggestedPeriod].label} right now. Double-check before marking people present.`,
       })
     }
   }
 
   useEffect(() => {
-    async function loadCampYear() {
-      try {
-        if (navigator.onLine === false) throw new Error('offline')
-        const { data } = await getActiveCampYear()
-        setCampYear(data ?? null)
-        setCachedAt(null)
-      } catch {
-        // Offline: fall back to the lookup list saved the last time this page loaded online.
-        const snapshot = await loadCampDeskSnapshot()
-        if (snapshot) {
-          const sorted = sortCampActivities(snapshot.activities)
-          setActivities(sorted)
-          setRegistrations(snapshot.registrations)
-          setSelectedActivityId(applySuggestedPeriod(sorted, todayIsoDate(), suggestDailySessionPeriod()))
-          setCachedAt(snapshot.saved_at)
-          setCampYear(snapshot.campYear)
-        }
-      } finally {
-        setLoading(false)
-      }
-    }
-    void loadCampYear()
-  }, [applySuggestedPeriod])
-
-  useEffect(() => {
-    if (!campYear) return
-    setPeriodOverride(false)
-    void loadRegistrations(campYear.id)
-    void ensureDailySessions(campYear.id, sessionDate)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campYear, sessionDate])
-
-  // Re-align to clock when user has not manually overridden
-  useEffect(() => {
-    if (!campYear || periodOverride) return
-    const tick = () => {
-      const next = suggestDailySessionPeriod()
-      setSuggestedPeriod(next)
-      const activity = dailySessionsForDate.get(next)
-      if (activity && selectedActivityId !== activity.id) {
-        setSelectedActivityId(activity.id)
-      }
-    }
-    tick()
-    const id = window.setInterval(tick, 60_000)
-    return () => window.clearInterval(id)
-  }, [campYear, periodOverride, dailySessionsForDate, selectedActivityId])
-
-  useEffect(() => {
-    if (!selectedActivityId) {
-      setAttendanceState((prev) => (prev.activityId === '' ? prev : { activityId: '', rows: [] }))
-      return
-    }
-    void loadSessionAttendances(selectedActivityId)
-  }, [selectedActivityId, loadSessionAttendances])
+    const timer = window.setInterval(() => setSuggestedPeriod(suggestDailySessionPeriod()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => () => {
     for (const t of scanTimersRef.current) window.clearTimeout(t)
@@ -385,7 +299,6 @@ export default function CampScannerPage() {
     if (scanBusyRef.current || lastScannedRef.current === decodedText) return
     scanBusyRef.current = true
     lastScannedRef.current = decodedText
-    const activityAtScan = selectedActivityId
     for (const t of scanTimersRef.current) window.clearTimeout(t)
     scanTimersRef.current = []
 
@@ -439,14 +352,7 @@ export default function CampScannerPage() {
             playBeep(outcome.kind === 'queued' ? 'success' : 'warning')
           } else {
             const updatedRegistration = (outcome.registration ?? registration) as CampRegistration
-            const attendance = outcome.attendance
-            if (attendance) {
-              setAttendanceState((prev) =>
-                prev.activityId === activityAtScan
-                  ? { activityId: activityAtScan, rows: [attendance, ...prev.rows.filter((row) => row.registration_id !== registration.id)] }
-                  : prev
-              )
-            }
+            void refreshAttendance(outcome.attendance ? [outcome.attendance] : [])
             setScanResult({
               success: true,
               message: outcome.kind === 'already'
@@ -480,28 +386,35 @@ export default function CampScannerPage() {
 
   const recentCheckIns = useMemo((): RecentCheckIn[] => {
     const regById = new Map(registrations.map((r) => [r.id, r]))
-    return sessionAttendances
+    return (attendanceQuery.data?.recent ?? [])
       .map((attendance) => {
         const reg = regById.get(attendance.registration_id)
-        if (!reg) return null
+        if (!reg || reg.status === 'cancelled') return null
         return {
           id: attendance.id,
           full_name: reg.full_name || `${reg.first_name} ${reg.last_name}`,
-          role: reg.role,
           checked_in_at: attendance.checked_in_at,
         }
       })
       .filter((row): row is RecentCheckIn => row != null)
-      .slice(0, 12)
-  }, [sessionAttendances, registrations])
+  }, [attendanceQuery.data?.recent, registrations])
 
   const sessionLabel = selectedPeriod
     ? CAMP_DAILY_SESSION_META[selectedPeriod].label
     : selectedActivity?.title ?? 'Session'
-  const outsideUsualHours =
-    selectedPeriod != null && !isSuggestedDailySessionPeriod(selectedPeriod)
+  const outsideUsualHours = periodOverride != null && selectedPeriod != null && selectedPeriod !== suggestedPeriod
+  const attendanceUnavailable = attendanceQuery.data
+    ? undefined
+    : !offline.online
+      ? 'Attendance is unavailable offline.'
+      : attendanceQuery.isError
+        ? 'Could not load attendance. Use Refresh to try again.'
+        : 'Loading attendance…'
+  const sessionUnavailable = selectedActivityId ? attendanceUnavailable : 'Select a session.'
+  const live = offline.online && Boolean(attendanceQuery.data) && !attendanceQuery.isError && !deskQuery.isError
+  const attendanceDenied = attendanceQuery.error instanceof DeskRequestError && attendanceQuery.error.status === 401
 
-  if (loading) {
+  if (authLoading || (!desk && canManageCamp && (deskQuery.isLoading || (!offline.online && cachedDesk === undefined)))) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
         <LoadingSpinner />
@@ -509,15 +422,25 @@ export default function CampScannerPage() {
     )
   }
 
-  if (!campYear) {
+  if (!campYear || attendanceDenied) {
     return (
       <div className="mx-auto max-w-lg">
         <Card>
           <CardContent className="py-12 text-center">
-            <p className="mb-4 text-muted-foreground">No active camp year found.</p>
-            <Button onClick={() => router.push('/admin/camp-meeting/years')}>
-              Manage camp years
-            </Button>
+            <p className="mb-4 text-muted-foreground">
+              {accessDenied || attendanceDenied
+                ? 'Camp staff access is required to open the check-in hub.'
+                : !offline.online
+                  ? 'Connect once to save the camper list for offline check-in.'
+                  : deskQuery.isError
+                    ? 'Could not load the camp check-in hub.'
+                    : 'No active camp year found.'}
+            </p>
+            {deskQuery.isError && !accessDenied ? (
+              <Button onClick={() => void refetchDesk()}>Try again</Button>
+            ) : desk && !campYear ? (
+              <Button onClick={() => router.push('/admin/camp-meeting/years')}>Manage camp years</Button>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -538,18 +461,21 @@ export default function CampScannerPage() {
                 </Badge>
               ) : null}
             </h1>
-            <p className="app-page-description">{campYear.year} · presence by session</p>
+            <p className="app-page-description">{campYear.year} · {roster.activeCount} registered</p>
           </div>
           <Button
             variant="outline"
             size="icon"
             aria-label="Refresh sessions and check-ins"
             className="h-11 w-11 shrink-0"
-            disabled={ensuringSessions}
+            disabled={!offline.online || ensuringSessions}
             onClick={() => {
-              setPeriodOverride(false)
-              void ensureDailySessions(campYear.id, sessionDate, true)
-              void refreshCheckInData()
+              if (dailySessionsForDate.size < CAMP_DAILY_SESSION_PERIODS.length) {
+                void prepareSessions(campYear.id, sessionDate, true)
+                void refreshAttendance()
+              } else {
+                refreshCheckInData()
+              }
             }}
           >
             <RefreshCw className={cn('h-4 w-4', ensuringSessions && 'animate-spin')} />
@@ -638,7 +564,7 @@ export default function CampScannerPage() {
               type="date"
               value={sessionDate}
               onChange={(e) => {
-                setPeriodOverride(false)
+                setPeriodOverride(null)
                 setSessionDate(e.target.value || todayIsoDate())
               }}
               className="h-11 w-[10.5rem] sm:h-10"
@@ -660,7 +586,8 @@ export default function CampScannerPage() {
                 <button
                   key={period}
                   type="button"
-                  disabled={!activity || ensuringSessions}
+                  disabled={!activity}
+                  aria-pressed={isSelected}
                   onClick={() => selectPeriod(period)}
                   className={cn(
                     'min-w-0 rounded-xl border-2 p-2.5 text-left transition-colors sm:p-3',
@@ -669,7 +596,7 @@ export default function CampScannerPage() {
                       : isSuggested
                         ? 'border-emerald-400 bg-emerald-50 dark:border-emerald-400/40 dark:bg-emerald-400/10'
                         : 'border-neutral-200 bg-white dark:border-white/10 dark:bg-neutral-800/60',
-                    (!activity || ensuringSessions) && 'opacity-50'
+                    !activity && 'opacity-50'
                   )}
                 >
                   <Icon className={cn('mb-1 h-4 w-4', isSelected ? 'text-white' : 'text-neutral-700 dark:text-neutral-300')} />
@@ -694,40 +621,50 @@ export default function CampScannerPage() {
             </div>
           ) : (
             <p className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">
-              Checking into <strong>{sessionLabel}</strong> (auto-selected for now).
+              {selectedActivity ? (
+                <>Checking into <strong>{sessionLabel}</strong>.</>
+              ) : ensuringSessions ? 'Preparing sessions…' : 'No sessions for this day.'}
             </p>
           )}
         </div>
 
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="app-section-title">Attendance</h2>
+          <Badge role="status" variant={live ? 'success' : 'secondary'}>
+            {live ? 'Live · every 5 sec' : !offline.online ? 'Offline' : attendanceQuery.isError || deskQuery.isError ? 'Updates delayed' : 'Connecting…'}
+          </Badge>
+        </div>
         <div data-tour="scan-stats" className="grid grid-cols-3 gap-2">
           <div className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-neutral-900 dark:text-neutral-100">{sessionStats.totalRegistrations}</div>
-            <div className="app-stat-label">At camp</div>
-          </div>
-          <div className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-emerald-600 dark:text-emerald-400">{sessionStats.checkedInSession}</div>
+            <div className="app-stat-value text-emerald-700 dark:text-emerald-400">{sessionUnavailable ? '—' : roster.presentCount}</div>
             <div className="app-stat-label">Present</div>
           </div>
-          <div className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-red-600 dark:text-red-400">{sessionStats.remaining}</div>
-            <div className="app-stat-label">Missing</div>
-          </div>
+          <a href="#missing-this-session" className="dashboard-panel p-3 text-center">
+            <div className="app-stat-value text-red-700 dark:text-red-400">{sessionUnavailable ? '—' : roster.missing.length}</div>
+            <div className="app-stat-label">Missing this session</div>
+          </a>
+          <a href="#never-checked-in" className="dashboard-panel p-3 text-center">
+            <div className="app-stat-value text-amber-700 dark:text-amber-300">{attendanceUnavailable ? '—' : roster.never.length}</div>
+            <div className="app-stat-label">Never checked in</div>
+          </a>
         </div>
 
-        <div data-tour="scan-manual">
-        <CampManualCheckInPanel
-          simple
-          campYearId={campYear.id}
-          registrations={registrations}
-          activityId={selectedActivityId || undefined}
-          sessionCheckedInIds={sessionCheckedInIds}
-          performedByUserId={user?.id}
-          checkInMethod="manual"
-          sessionLabel={sessionLabel}
-          savedOfflineIds={queuedIds}
-          onCheckInComplete={() => void refreshCheckInData()}
-        />
-        </div>
+        {selectedActivity ? (
+          <div data-tour="scan-manual">
+            <CampManualCheckInPanel
+              simple
+              campYearId={campYear.id}
+              registrations={registrations}
+              activityId={selectedActivityId}
+              sessionCheckedInIds={sessionCheckedInIds}
+              performedByUserId={user?.id}
+              checkInMethod="manual"
+              sessionLabel={sessionLabel}
+              savedOfflineIds={queuedIds}
+              onCheckInComplete={(confirmed) => void refreshAttendance(confirmed)}
+            />
+          </div>
+        ) : null}
 
         <button
           type="button"
@@ -767,13 +704,15 @@ export default function CampScannerPage() {
             </div>
 
             {moreTool === 'code' ? (
-              <CampQuickCodeCheckIn
-                registrations={registrations}
-                activityId={selectedActivityId || undefined}
-                sessionCheckedInIds={sessionCheckedInIds}
-                performedByUserId={user?.id}
-                onCheckInComplete={() => void refreshCheckInData()}
-              />
+              selectedActivity ? (
+                <CampQuickCodeCheckIn
+                  registrations={registrations}
+                  activityId={selectedActivityId}
+                  sessionCheckedInIds={sessionCheckedInIds}
+                  performedByUserId={user?.id}
+                  onCheckInComplete={(confirmed) => void refreshAttendance(confirmed)}
+                />
+              ) : <p className="p-3 text-sm text-muted-foreground">Select a session first.</p>
             ) : null}
 
             {moreTool === 'qr' ? (
@@ -850,82 +789,60 @@ export default function CampScannerPage() {
                 registrations={registrations}
                 performedByUserId={user?.id}
                 checkInMethod="arrival"
-                onCheckInComplete={() => void refreshCheckInData()}
+                onCheckInComplete={() => void refetchDesk()}
               />
             ) : null}
           </div>
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Card className="border">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Clock className="h-4 w-4" /> Present
-              </CardTitle>
-              <CardDescription>{sessionStats.checkedInSession} this session</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {recentCheckIns.length === 0 ? (
-                <p className="py-4 text-center text-sm text-neutral-500 dark:text-neutral-400">No check-ins yet</p>
-              ) : (
-                <ul className="max-h-64 space-y-2 overflow-y-auto">
-                  {recentCheckIns.map((checkIn) => {
-                    const when = formatRelativeWhen(checkIn.checked_in_at)
-                    return (
-                      <li key={checkIn.id} className="rounded-lg border border-neutral-200/80 bg-neutral-50 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-                        <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{checkIn.full_name}</p>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400" title={when.absolute}>
-                          {when.absoluteTime}
-                          {when.relative ? ` · ${when.relative}` : ''}
-                        </p>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border border-red-200 dark:border-red-400/20">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-base text-red-900 dark:text-red-300">
-                <AlertTriangle className="h-4 w-4" /> Missing
-              </CardTitle>
-              <CardDescription>Not yet marked for {sessionLabel}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!selectedActivityId ? (
-                <p className="py-4 text-center text-sm text-neutral-500 dark:text-neutral-400">Select a session</p>
-              ) : missingCampers.length === 0 ? (
-                <p className="py-4 text-center text-sm text-emerald-700 dark:text-emerald-300">Everyone present</p>
-              ) : (
-                <ul className="max-h-80 space-y-2 overflow-y-auto">
-                  {missingCampers.slice(0, 40).map((reg) => {
-                    const name = reg.full_name || `${reg.first_name} ${reg.last_name}`
-                    return (
-                      <li key={reg.id} className="flex min-h-11 items-center gap-2 rounded-lg border border-red-100 px-3 py-2 dark:border-red-400/10">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">{name}</p>
-                          <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
-                            {reg.role}
-                            {reg.phone ? ' · ' : ''}
-                            {reg.phone ? <PhoneLink phone={reg.phone} whatsapp={reg.whatsapp} name={name} /> : null}
-                          </p>
-                        </div>
-                        <QuickContactButtons phone={reg.phone} whatsapp={reg.whatsapp} name={name} />
-                      </li>
-                    )
-                  })}
-                  {missingCampers.length > 40 ? (
-                    <li className="text-center text-xs text-neutral-500 dark:text-neutral-400">
-                      +{missingCampers.length - 40} more
-                    </li>
-                  ) : null}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <CampCheckInFollowUp
+            key={selectedActivityId}
+            id="missing-this-session"
+            title="Not checked in this session"
+            description={selectedActivity ? `${sessionLabel} · ${sessionDate}` : 'Selected session'}
+            unavailable={sessionUnavailable}
+            empty={roster.activeCount ? 'Everyone registered is present.' : 'No active registrations.'}
+            registrations={roster.missing}
+          />
+          <CampCheckInFollowUp
+            id="never-checked-in"
+            title="Never checked in to a session"
+            description={`All sessions in ${campYear.year}`}
+            unavailable={attendanceUnavailable}
+            empty={roster.activeCount ? 'Everyone registered has attended a session.' : 'No active registrations.'}
+            registrations={roster.never}
+          />
         </div>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Clock className="h-4 w-4" aria-hidden /> Recent check-ins
+            </CardTitle>
+            <CardDescription>{sessionLabel}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {sessionUnavailable || recentCheckIns.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">{sessionUnavailable || 'No session check-ins yet.'}</p>
+            ) : (
+              <ul className="max-h-64 divide-y divide-border overflow-y-auto">
+                {recentCheckIns.map((checkIn) => {
+                  const when = formatRelativeWhen(checkIn.checked_in_at)
+                  return (
+                    <li key={checkIn.id} className="flex items-center justify-between gap-2 py-2">
+                      <p className="truncate text-sm font-medium">{checkIn.full_name}</p>
+                      <p className="shrink-0 text-xs text-muted-foreground" title={when.absolute}>
+                        {when.absoluteTime}
+                        {when.relative ? ` · ${when.relative}` : ''}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
 
         <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">
           <Link href="/admin/camp-meeting/activities" className="inline-flex min-h-11 items-center underline">

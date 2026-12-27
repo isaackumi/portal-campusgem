@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { checkInError } from '@/convex/lib/states/campRegistration'
-import type { CampRegistration } from '@/lib/types'
+import type { CampRegistration, CampSessionAttendance } from '@/lib/types'
 import { campService } from '@/lib/services/camp-service'
 import { recordCampCheckInOrQueue } from '@/components/camp/use-camp-offline-queue'
 import { resolveCampCheckInCode } from '@/lib/camp/check-in-code'
@@ -21,7 +21,7 @@ type Props = {
   activityId?: string
   sessionCheckedInIds?: Set<string>
   performedByUserId?: string
-  onCheckInComplete?: () => void
+  onCheckInComplete?: (attendances: CampSessionAttendance[]) => void
 }
 
 export function CampQuickCodeCheckIn({
@@ -82,6 +82,7 @@ export function CampQuickCodeCheckIn({
 
     setSubmitting(true)
     let queued = false
+    const confirmed: CampSessionAttendance[] = []
     try {
       if (activityId && performedByUserId) {
         const outcome = await recordCampCheckInOrQueue({
@@ -93,6 +94,7 @@ export function CampQuickCodeCheckIn({
           name: campRegistrationDisplayName(reg),
         })
         queued = outcome.kind === 'queued' || outcome.kind === 'already_queued'
+        if ('attendance' in outcome && outcome.attendance) confirmed.push(outcome.attendance)
       } else {
         const { error } = await campService.updateRegistration(reg.id, { status: 'checked_in' })
         if (error) throw new Error(error)
@@ -112,7 +114,7 @@ export function CampQuickCodeCheckIn({
         title: queued ? 'Saved on this phone, will sync' : 'Checked in',
         description: campRegistrationDisplayName(reg),
       })
-      onCheckInComplete?.()
+      onCheckInComplete?.(confirmed)
     } catch (err: unknown) {
       toast({
         variant: 'destructive',

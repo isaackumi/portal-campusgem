@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { checkInError } from '@/convex/lib/states/campRegistration'
 import Link from 'next/link'
-import type { CampRegistration } from '@/lib/types'
+import type { CampRegistration, CampSessionAttendance } from '@/lib/types'
 import { campService } from '@/lib/services/camp-service'
 import { recordCampCheckInOrQueue } from '@/components/camp/use-camp-offline-queue'
 import { resolveCampCheckInCode } from '@/lib/camp/check-in-code'
@@ -28,7 +28,7 @@ type CampManualCheckInPanelProps = {
   sessionCheckedInIds?: Set<string>
   performedByUserId?: string
   checkInMethod?: 'manual' | 'arrival'
-  onCheckInComplete?: () => void
+  onCheckInComplete?: (attendances: CampSessionAttendance[]) => void
   className?: string
   /** Compact mobile desk layout — big search, name/phone first. */
   simple?: boolean
@@ -95,6 +95,7 @@ export function CampManualCheckInPanel({
 
     setCheckingId(reg.id)
     let queued = false
+    const confirmed: CampSessionAttendance[] = []
     try {
       if (activityId && performedByUserId) {
         const outcome = await recordCampCheckInOrQueue({
@@ -106,6 +107,7 @@ export function CampManualCheckInPanel({
           name: campRegistrationDisplayName(reg),
         })
         queued = outcome.kind === 'queued' || outcome.kind === 'already_queued'
+        if ('attendance' in outcome && outcome.attendance) confirmed.push(outcome.attendance)
       } else {
         const { error } = await campService.updateRegistration(reg.id, {
           status: 'checked_in',
@@ -129,7 +131,7 @@ export function CampManualCheckInPanel({
         title: queued ? 'Saved on this phone, will sync' : 'Checked in',
         description: campRegistrationDisplayName(reg),
       })
-      onCheckInComplete?.()
+      onCheckInComplete?.(confirmed)
     } catch (err: unknown) {
       toast({
         variant: 'destructive',
@@ -145,10 +147,11 @@ export function CampManualCheckInPanel({
     if (pendingResults.length === 0) return
     setBulkChecking(true)
     let ok = 0
+    const confirmed: CampSessionAttendance[] = []
     for (const reg of pendingResults) {
       try {
         if (activityId && performedByUserId) {
-          await recordCampCheckInOrQueue({
+          const outcome = await recordCampCheckInOrQueue({
             activity_id: activityId,
             registration_id: reg.id,
             performed_by: performedByUserId,
@@ -156,6 +159,7 @@ export function CampManualCheckInPanel({
             camp_year_id: campYearId,
             name: campRegistrationDisplayName(reg),
           })
+          if ('attendance' in outcome && outcome.attendance) confirmed.push(outcome.attendance)
         } else {
           const { error } = await campService.updateRegistration(reg.id, {
             status: 'checked_in',
@@ -181,7 +185,7 @@ export function CampManualCheckInPanel({
       description: `${ok} of ${pendingResults.length} checked in.`,
       variant: ok === pendingResults.length ? 'default' : 'destructive',
     })
-    onCheckInComplete?.()
+    onCheckInComplete?.(confirmed)
   }
 
   return (
