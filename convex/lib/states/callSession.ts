@@ -1,17 +1,26 @@
-/**
- * Calling session: live ──end──▶ ended (final). `status` and `ended_at` always move together
- * (endSessionWithSecret). Only one live session per list (startSessionWithSecret returns the live
- * one). An ended session takes no new people, presence or settings; a call already in progress can
- * still be saved on the registration (claims run out on their own).
- */
-export type CallSessionStatus = 'live' | 'ended'
+/** End a calling session after inactivity or when it reaches its maximum duration. */
+export const CALL_SESSION_IDLE_MS = 30 * 60_000
+export const CALL_SESSION_MAX_MS = 4 * 60 * 60_000
+export const CALL_SESSION_PRESENCE_MS = 90_000
 
-export function isLiveSession(session: { status: CallSessionStatus } | null | undefined): boolean {
-  return session?.status === 'live'
+export type CallSessionStatus = 'live' | 'ended'
+export type CallSessionEndReason = 'manual' | 'inactivity' | 'time_limit'
+type SessionTimes = { started_at: number; last_activity_at?: number }
+type SessionState = SessionTimes & { status: CallSessionStatus }
+
+export function callSessionDeadline(session: SessionTimes): { at: number; reason: Exclude<CallSessionEndReason, 'manual'> } {
+  const hardLimit = session.started_at + CALL_SESSION_MAX_MS
+  const idleLimit = (session.last_activity_at ?? session.started_at) + CALL_SESSION_IDLE_MS
+  return idleLimit < hardLimit
+    ? { at: idleLimit, reason: 'inactivity' }
+    : { at: hardLimit, reason: 'time_limit' }
 }
 
-/** Why a change to a session is refused; null when it is live. */
-export function sessionChangeError(session: { status: CallSessionStatus } | null | undefined): string | null {
+export function isLiveSession(session: SessionState | null | undefined, now: number): boolean {
+  return session?.status === 'live' && now < callSessionDeadline(session).at
+}
+
+export function sessionChangeError(session: SessionState | null | undefined, now: number): string | null {
   if (!session) return 'That calling session no longer exists.'
-  return session.status === 'live' ? null : 'This calling session has ended. Start a new one.'
+  return isLiveSession(session, now) ? null : 'This calling session has ended. Open a new session to continue.'
 }

@@ -10,6 +10,7 @@ import { api } from '@/convex/_generated/api'
 import type { Id } from '@/convex/_generated/dataModel'
 import { requireCampAdminSecret } from '@/lib/convex/camp-bridge'
 import type { CallTemplate } from '@/lib/calls/templates'
+import type { CallSessionEndReason } from '@/convex/lib/states/callSession'
 
 export type CallSessionRecord = {
   id: string
@@ -19,6 +20,9 @@ export type CallSessionRecord = {
   started_by: string
   started_at: number
   ended_at?: number
+  end_reason?: CallSessionEndReason
+  expires_at: number
+  created?: boolean
   status: string
   same_gender?: boolean
 }
@@ -31,20 +35,26 @@ export type SessionBoardRecord = {
 const client = () => getConvexHttpClient()
 const secret = () => requireCampAdminSecret()
 
-export async function claimNext(args: { list_key: string; caller_id: string; candidate_ids: string[]; ttl_ms: number }): Promise<string | null> {
-  return (await client().mutation(api.callCenter.claimNextWithSecret, { secret: secret(), ...args })) as string | null
+export async function claimNext(args: { list_key: string; session_id: string; caller_id: string; candidate_ids: string[]; ttl_ms: number }): Promise<string | null> {
+  return await client().mutation(api.callCenter.claimNextWithSecret, {
+    secret: secret(), ...args, session_id: args.session_id as Id<'call_sessions'>,
+  })
 }
 
 export async function releaseClaim(args: { list_key: string; caller_id: string; target_id: string }): Promise<void> {
   await client().mutation(api.callCenter.releaseClaimWithSecret, { secret: secret(), ...args })
 }
 
-export async function listClaims(list_key: string): Promise<Array<{ target_id: string; caller_id: string; claimed_at: number }>> {
-  return await client().query(api.callCenter.listClaimsWithSecret, { secret: secret(), list_key })
+export async function listClaims(list_key: string) {
+  return await client().query(api.callCenter.listClaimsWithSecret, { secret: secret(), list_key, now: Date.now() })
 }
 
 export async function getLiveSession(list_key: string): Promise<CallSessionRecord | null> {
-  return (await client().query(api.callCenter.getLiveSessionWithSecret, { secret: secret(), list_key })) as CallSessionRecord | null
+  return await client().query(api.callCenter.getLiveSessionWithSecret, { secret: secret(), list_key, now: Date.now() })
+}
+
+export async function getSessionOverview(list_key: string) {
+  return await client().query(api.callCenter.getSessionOverviewWithSecret, { secret: secret(), list_key, now: Date.now() })
 }
 
 export async function startSession(args: { list_key: string; title: string; segment: string; started_by: string; same_gender?: boolean }): Promise<CallSessionRecord> {
@@ -62,6 +72,10 @@ export async function setSessionSegment(session_id: string, segment: string, sam
 
 export async function endSession(session_id: string): Promise<void> {
   await client().mutation(api.callCenter.endSessionWithSecret, { secret: secret(), session_id: session_id as Id<'call_sessions'> })
+}
+
+export async function keepSessionOpen(session_id: string): Promise<void> {
+  await client().mutation(api.callCenter.keepSessionOpenWithSecret, { secret: secret(), session_id: session_id as Id<'call_sessions'> })
 }
 
 export async function heartbeat(args: { session_id: string; user_id: string; name: string }): Promise<void> {

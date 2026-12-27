@@ -71,10 +71,12 @@ export function FindPersonDialog({
   open,
   onOpenChange,
   onPick,
+  yearId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onPick: (target: CallTarget) => void
+  yearId?: string | null
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<CallTarget[]>([])
@@ -94,7 +96,7 @@ export function FindPersonDialog({
     let stale = false
     setSearching(true)
     const t = setTimeout(async () => {
-      const res = await findCallTargetsAction({ query: q })
+      const res = await findCallTargetsAction({ query: q, yearId })
       if (stale) return
       setSearching(false)
       setResults(res.data ?? [])
@@ -103,7 +105,7 @@ export function FindPersonDialog({
       stale = true
       clearTimeout(t)
     }
-  }, [query, open])
+  }, [query, open, yearId])
 
   const q = query.trim()
 

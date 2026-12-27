@@ -5,8 +5,12 @@
 
 export const SESSION_PATH = '/admin/camp-meeting/calls/session'
 
-export function sessionLink(origin: string): string {
-  return `${origin.replace(/\/+$/, '')}${SESSION_PATH}`
+export function callSessionPath(yearId?: string | null): string {
+  return yearId ? SESSION_PATH + '?year=' + encodeURIComponent(yearId) : SESSION_PATH
+}
+
+export function sessionLink(origin: string, yearId?: string | null): string {
+  return origin.replace(/\/+$/, '') + callSessionPath(yearId)
 }
 
 /**

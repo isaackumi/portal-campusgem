@@ -7,7 +7,7 @@
 import { Suspense, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, MapPin, Phone, PhoneCall, Radio, RefreshCw, Smartphone } from 'lucide-react'
+import { MapPin, Phone, PhoneCall, RefreshCw, Smartphone } from 'lucide-react'
 import { useAuth } from '@/components/providers'
 import { AccessDenied } from '@/components/auth/access-denied'
 import { Button } from '@/components/ui/button'
@@ -20,11 +20,13 @@ import { telHref } from '@/lib/contact-links'
 import type { CampRegistration } from '@/lib/types'
 import { effectiveOutcome, isOpenCall, type CallOutcome } from '@/lib/camp/call-campaign'
 import { getCallBoardAction, recordCallOutcomeAction, type CallBoardData } from '@/lib/actions/camp-calls'
-import { getLiveSessionInfoAction, getMySmsNumberAction, setMySmsNumberAction, setRegistrantNumberAction } from '@/lib/actions/call-center'
+import { getMySmsNumberAction, setMySmsNumberAction, setRegistrantNumberAction } from '@/lib/actions/call-center'
 import { OutcomeBadge } from '@/components/camp/call-outcome'
 import { CallFeedbackPanel } from '@/components/calls/call-feedback'
 import { WhatsAppButton } from '@/components/calls/whatsapp-button'
 import { useAfterCallPrompt } from '@/components/calls/use-after-call-prompt'
+
+import { CallingSessionLink } from '@/components/calls/calling-session-link'
 
 type Show = 'open' | 'done' | 'all'
 
@@ -56,11 +58,6 @@ function MyCalls() {
     },
     staleTime: 15_000,
     refetchOnWindowFocus: true,
-  })
-  const live = useQuery({
-    queryKey: ['call-session-live'],
-    queryFn: async () => (await getLiveSessionInfoAction(null)).data,
-    refetchInterval: 30_000,
   })
 
   const data = board.data
@@ -147,19 +144,7 @@ function MyCalls() {
         <Meter className="mt-3 h-2" value={done} max={Math.max(1, mine.length)} tone={open.length === 0 && mine.length > 0 ? 'success' : 'brand'} label="Your progress" />
       </section>
 
-      {live.data ? (
-        <Link
-          href="/admin/camp-meeting/calls/session"
-          className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100 dark:hover:bg-emerald-950/60"
-        >
-          <Radio className="h-5 w-5 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold">The team is calling together now</span>
-            <span className="block text-sm opacity-80">Join the session to take people from the shared list.</span>
-          </span>
-          <ArrowRight className="h-5 w-5 shrink-0" aria-hidden />
-        </Link>
-      ) : null}
+      <div className="mt-3 empty:hidden"><CallingSessionLink yearId={data.year?.id} /></div>
 
       <div role="tablist" aria-label="Show" className="mt-5 grid grid-cols-3 rounded-xl bg-neutral-200/60 p-1 dark:bg-neutral-800">
         {(

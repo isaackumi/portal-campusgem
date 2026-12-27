@@ -10,22 +10,23 @@ import { useSmsPreview } from '@/components/comms/sms-preview'
 import { useToast } from '@/hooks/use-toast'
 import { whatsAppShareHref } from '@/lib/contact-links'
 import { getSessionInviteAction, textTeamSessionLinkAction } from '@/lib/actions/call-center'
+import { sessionLink } from '@/lib/calls/invite'
 
 /**
  * Getting the team in: a QR code to scan in the room (show it on a laptop or the projector), the
  * link to copy or share to the team's WhatsApp group, and for managers, a text to everyone who makes
  * calls, checked first like every SMS.
  */
-export function InviteTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function InviteTeamDialog({ open, onOpenChange, yearId }: { open: boolean; onOpenChange: (open: boolean) => void; yearId?: string | null }) {
   const { toast } = useToast()
   const preview = useSmsPreview()
   const [copied, setCopied] = useState(false)
   const [sending, setSending] = useState(false)
   const invite = useQuery({
-    queryKey: ['call-session-invite'],
+    queryKey: ['call-session-invite', yearId ?? 'active'],
     enabled: open,
     queryFn: async () => {
-      const res = await getSessionInviteAction()
+      const res = await getSessionInviteAction(yearId)
       if (res.error || !res.data) throw new Error(res.error ?? 'Could not load the link')
       return res.data
     },
@@ -33,7 +34,7 @@ export function InviteTeamDialog({ open, onOpenChange }: { open: boolean; onOpen
   })
   const data = invite.data
   // Until the server answers, the link from this page's own address.
-  const link = data?.link ?? (typeof window !== 'undefined' ? `${window.location.origin}/admin/camp-meeting/calls/session` : '')
+  const link = data?.link ?? (typeof window !== 'undefined' ? sessionLink(window.location.origin, yearId) : '')
   const shareText = `Join the camp calls on your phone (sign in first): ${link}`
 
   async function copy() {
@@ -69,7 +70,7 @@ export function InviteTeamDialog({ open, onOpenChange }: { open: boolean; onOpen
     })
     if (!ok) return
     setSending(true)
-    const res = await textTeamSessionLinkAction({ userIds: data.invitees.map((i) => i.id) })
+    const res = await textTeamSessionLinkAction({ userIds: data.invitees.map((i) => i.id), yearId })
     setSending(false)
     if (res.error || !res.data) {
       toast({ variant: 'destructive', title: 'Not sent', description: res.error ?? 'Try again.' })

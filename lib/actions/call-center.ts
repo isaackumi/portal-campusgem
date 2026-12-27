@@ -17,9 +17,7 @@ import { isCallOutcome, summarizeCallCampaign } from '@/lib/camp/call-campaign'
 import { CLAIM_TTL_MS, isCallSegment, orderQueue, remainingFor, tallySession, type CallSegment } from '@/lib/calls/queue'
 import { cleanTemplateInput, TEMPLATE_LIMITS, templatesFor, type CallTemplate, type TemplateAudience, type TemplateChannel } from '@/lib/calls/templates'
 import { logActivity } from '@/lib/activity/log'
-
-/** A session's board treats anyone seen within this as still in the room. */
-const PRESENT_MS = 90_000
+import { CALL_SESSION_PRESENCE_MS, type CallSessionEndReason } from '@/convex/lib/states/callSession'
 
 export type CallTarget = Pick<
   CampRegistration,
@@ -43,7 +41,11 @@ export type CallTarget = Pick<
 export type SessionState = {
   year: Pick<CampYear, 'id' | 'year' | 'theme' | 'start_date' | 'end_date' | 'venue'> | null
   listKey: string | null
-  session: { id: string; title: string; segment: CallSegment; sameGender: boolean; started_at: number; started_by_name: string } | null
+  session: {
+    id: string; title: string; segment: CallSegment; sameGender: boolean
+    started_at: number; started_by_name: string; expires_at: number
+  } | null
+  lastEnded: { title: string; endedAt: number; reason?: CallSessionEndReason } | null
   /** People still to reach, by segment (including those resting after no answer). */
   remaining: Record<CallSegment, number>
   progress: { total: number; confirmed: number; declined: number; open: number; expected: number }
@@ -57,6 +59,7 @@ export type SessionState = {
   } | null
   /** Who this caller is on right now (survives a reload). */
   current: CallTarget | null
+  currentSessionId: string | null
   me: { id: string; full_name: string }
   canManage: boolean
 }
@@ -81,15 +84,20 @@ function toTarget(r: CampRegistration): CallTarget {
   }
 }
 
-async function campContext(yearId?: string | null) {
+async function campYearContext(yearId?: string | null) {
   const bridge = await import('@/lib/convex/camp-bridge')
   const year = yearId
     ? await bridge.fetchCampYearByIdFromConvex(yearId)
     : (await bridge.fetchActiveCampYearFromConvex()) ??
       [...(await bridge.fetchAllCampYearsFromConvex())].sort((a, b) => b.year - a.year)[0] ??
       null
-  const registrations = year ? await bridge.fetchRegistrationsFromConvex(year.id) : []
-  return { bridge, year, registrations, listKey: year ? `camp:${year.id}` : null }
+  return { bridge, year, listKey: year ? `camp:${year.id}` : null }
+}
+
+async function campContext(yearId?: string | null) {
+  const context = await campYearContext(yearId)
+  const registrations = context.year ? await context.bridge.fetchRegistrationsFromConvex(context.year.id) : []
+  return { ...context, registrations }
 }
 
 function errorOf(error: unknown, fallback: string): string {
@@ -107,23 +115,34 @@ export async function getSessionStateAction(yearId?: string | null): Promise<{ d
     const canManage = hasPermission(user.role, 'camp.manage', user.permissions)
     const { year, registrations, listKey } = await campContext(yearId)
     const cc = await import('@/lib/convex/call-center-bridge')
-    const live = listKey ? await cc.getLiveSession(listKey) : null
+    const [sessionInfo, claims] = await Promise.all([
+      listKey ? cc.getSessionOverview(listKey) : null,
+      listKey ? cc.listClaims(listKey) : [],
+    ])
+    const live = sessionInfo?.live
+    const previous = sessionInfo?.lastEnded
     const summary = summarizeCallCampaign(registrations)
 
     let board: SessionState['board'] = null
-    let current: CallTarget | null = null
     let startedByName = ''
+    const ownClaim = claims.find((c) => c.caller_id === user.id)
+    const current = ownClaim ? registrations.find((r) => r.id === ownClaim.target_id) : undefined
+    const currentSessionId = ownClaim?.session_id ?? (
+      ownClaim && live && ownClaim.claimed_at >= live.started_at ? live.id : null
+    )
     if (live && listKey) {
       await cc.heartbeat({ session_id: live.id, user_id: user.id, name: user.full_name })
-      const [record, claims] = await Promise.all([cc.getSessionBoard(live.id), cc.listClaims(listKey)])
+      const record = await cc.getSessionBoard(live.id)
       const tally = tallySession(record.outcomes)
       const names = new Map(record.people.map((p) => [p.user_id, p.name]))
       const regName = new Map(registrations.map((r) => [r.id, r.full_name]))
-      const onWhom = new Map(claims.map((c) => [c.caller_id, c.target_id]))
+      const onWhom = new Map(claims
+        .filter((c) => (c.session_id ? c.session_id === live.id : c.claimed_at >= live.started_at))
+        .map((c) => [c.caller_id, c.target_id]))
       const now = Date.now()
       board = {
         present: record.people
-          .filter((p) => now - p.last_seen < PRESENT_MS)
+          .filter((p) => now - p.last_seen < CALL_SESSION_PRESENCE_MS)
           .map((p) => {
             const row = tally.byCaller.get(p.user_id)
             const on = onWhom.get(p.user_id)
@@ -150,9 +169,6 @@ export async function getSessionStateAction(yearId?: string | null): Promise<{ d
         calls: tally.total,
         byOutcome: tally.byOutcome,
       }
-      const held = onWhom.get(user.id)
-      const reg = held ? registrations.find((r) => r.id === held) : undefined
-      current = reg ? toTarget(reg) : null
       if (live.started_by === user.id) startedByName = user.full_name
       else startedByName = names.get(live.started_by) ?? ''
     }
@@ -162,8 +178,9 @@ export async function getSessionStateAction(yearId?: string | null): Promise<{ d
         year: year ? { id: year.id, year: year.year, theme: year.theme, start_date: year.start_date, end_date: year.end_date, venue: year.venue } : null,
         listKey,
         session: live
-          ? { id: live.id, title: live.title, segment: isCallSegment(live.segment) ? live.segment : 'all', sameGender: live.same_gender === true, started_at: live.started_at, started_by_name: startedByName }
+          ? { id: live.id, title: live.title, segment: isCallSegment(live.segment) ? live.segment : 'all', sameGender: live.same_gender === true, started_at: live.started_at, started_by_name: startedByName, expires_at: live.expires_at }
           : null,
+        lastEnded: previous?.ended_at ? { title: previous.title, endedAt: previous.ended_at, reason: previous.end_reason } : null,
         remaining: {
           all: remainingFor(registrations, 'all'),
           new: remainingFor(registrations, 'new'),
@@ -177,7 +194,8 @@ export async function getSessionStateAction(yearId?: string | null): Promise<{ d
           expected: summary.expected,
         },
         board,
-        current,
+        current: current ? toTarget(current) : null,
+        currentSessionId,
         me: { id: user.id, full_name: user.full_name },
         canManage,
       },
@@ -189,26 +207,28 @@ export async function getSessionStateAction(yearId?: string | null): Promise<{ d
 }
 
 /** Is the team calling together right now? (A light check for banners: it does not join anyone.) */
-export async function getLiveSessionInfoAction(yearId?: string | null): Promise<{ data: { title: string; startedAt: number } | null; error: string | null }> {
+export async function getLiveSessionInfoAction(yearId?: string | null): Promise<{
+  data: { title: string; startedAt: number; expiresAt: number; yearId: string } | null
+  error: string | null
+}> {
   try {
     await guard('camp.calls')
-    const bridge = await import('@/lib/convex/camp-bridge')
-    const year = yearId ? await bridge.fetchCampYearByIdFromConvex(yearId) : await bridge.fetchActiveCampYearFromConvex()
-    if (!year) return { data: null, error: null }
+    const { year, listKey } = await campYearContext(yearId)
+    if (!year || !listKey) return { data: null, error: null }
     const cc = await import('@/lib/convex/call-center-bridge')
-    const live = await cc.getLiveSession(`camp:${year.id}`)
-    return { data: live ? { title: live.title, startedAt: live.started_at } : null, error: null }
+    const live = await cc.getLiveSession(listKey)
+    return { data: live ? { title: live.title, startedAt: live.started_at, expiresAt: live.expires_at, yearId: year.id } : null, error: null }
   } catch (error: unknown) {
     return { data: null, error: errorOf(error, 'Could not check for a session') }
   }
 }
 
 /** Start the team's calling session (or open the one already live). */
-export async function startCallSessionAction(input: { yearId?: string | null; segment: CallSegment; title?: string; sameGender?: boolean }): Promise<{ error: string | null }> {
+export async function startCallSessionAction(input: { yearId?: string | null; segment: CallSegment; title?: string; sameGender?: boolean }): Promise<{ created?: boolean; error: string | null }> {
   try {
     const user = (await guard('camp.manage')) as AppUser | null
     if (!user) throw new Error('Sign in to start a session.')
-    const { year, listKey } = await campContext(input.yearId)
+    const { year, listKey } = await campYearContext(input.yearId)
     if (!year || !listKey) throw new Error('Create a camp year first.')
     const cc = await import('@/lib/convex/call-center-bridge')
     const segment = isCallSegment(input.segment) ? input.segment : 'all'
@@ -219,13 +239,10 @@ export async function startCallSessionAction(input: { yearId?: string | null; se
       started_by: user.id,
       same_gender: input.sameGender === true,
     })
-    if (session.segment !== segment || (session.same_gender === true) !== (input.sameGender === true)) {
-      await cc.setSessionSegment(session.id, segment, input.sameGender === true)
-    }
     await cc.heartbeat({ session_id: session.id, user_id: user.id, name: user.full_name })
-    await logActivity({ category: 'calls', action: 'calls.session_start', summary: `Started a calling session for ${segment === 'all' ? 'everyone' : segment === 'new' ? 'new campers' : 'returning campers'}`, target: { type: 'call_session', id: session.id, label: session.title } })
+    if (session.created) await logActivity({ category: 'calls', action: 'calls.session_start', summary: `Started a calling session for ${segment === 'all' ? 'everyone' : segment === 'new' ? 'new campers' : 'returning campers'}`, target: { type: 'call_session', id: session.id, label: session.title } })
     revalidatePath('/admin/camp-meeting/calls')
-    return { error: null }
+    return { created: session.created, error: null }
   } catch (error: unknown) {
     return { error: errorOf(error, 'Could not start the session') }
   }
@@ -258,11 +275,23 @@ export async function endCallSessionAction(input: { sessionId: string }): Promis
   }
 }
 
+export async function keepCallSessionOpenAction(sessionId: string): Promise<{ error: string | null }> {
+  try {
+    await guard('camp.manage')
+    const cc = await import('@/lib/convex/call-center-bridge')
+    await cc.keepSessionOpen(sessionId)
+    await logActivity({ category: 'calls', action: 'calls.session_keep_open', summary: 'Kept the calling session open', target: { type: 'call_session', id: sessionId } })
+    return { error: null }
+  } catch (error: unknown) {
+    return { error: errorOf(error, 'Could not keep the session open') }
+  }
+}
+
 /**
  * The next person for this caller: someone still to reach in the session's group, that nobody
  * else holds. `skip` are the ones this caller passed over (they go to the back of the queue).
  */
-export async function nextCallAction(input: { yearId?: string | null; skip?: string[] }): Promise<{ data: CallTarget | null; done: boolean; error: string | null }> {
+export async function nextCallAction(input: { yearId?: string | null; sessionId?: string; skip?: string[] }): Promise<{ data: CallTarget | null; done: boolean; error: string | null }> {
   try {
     const user = (await guard('camp.calls')) as AppUser | null
     if (!user) throw new Error('Sign in to make calls.')
@@ -270,7 +299,7 @@ export async function nextCallAction(input: { yearId?: string | null; skip?: str
     if (!listKey) throw new Error('There is no camp year to call for.')
     const cc = await import('@/lib/convex/call-center-bridge')
     const live = await cc.getLiveSession(listKey)
-    if (!live) throw new Error('The session has ended.')
+    if (!live || (input.sessionId && input.sessionId !== live.id)) throw new Error('This calling session has ended.')
     const segment = isCallSegment(live.segment) ? live.segment : 'all'
     const ordered = orderQueue(registrations, { segment, skip: (input.skip ?? []).slice(0, 500) })
     // This caller's rules: who they take (call team), and men to men / women to women when the
@@ -290,7 +319,7 @@ export async function nextCallAction(input: { yearId?: string | null; skip?: str
       return true
     }
     const candidates = [...ordered.filter(fits), ...ordered.filter((id) => !fits(id))]
-    const id = await cc.claimNext({ list_key: listKey, caller_id: user.id, candidate_ids: candidates, ttl_ms: CLAIM_TTL_MS })
+    const id = await cc.claimNext({ list_key: listKey, session_id: live.id, caller_id: user.id, candidate_ids: candidates, ttl_ms: CLAIM_TTL_MS })
     const reg = id ? registrations.find((r) => r.id === id) : undefined
     return { data: reg ? toTarget(reg) : null, done: !reg, error: null }
   } catch (error: unknown) {
@@ -303,7 +332,7 @@ export async function skipCallAction(input: { yearId?: string | null; registrati
   try {
     const user = (await guard('camp.calls')) as AppUser | null
     if (!user) throw new Error('Sign in to make calls.')
-    const { listKey } = await campContext(input.yearId)
+    const { listKey } = await campYearContext(input.yearId)
     if (!listKey) return { error: null }
     const cc = await import('@/lib/convex/call-center-bridge')
     await cc.releaseClaim({ list_key: listKey, caller_id: user.id, target_id: input.registrationId })
@@ -340,20 +369,25 @@ export async function recordSessionCallAction(input: {
       const other = claims.find((c) => c.target_id === reg.id && c.caller_id !== user.id)
       if (other) throw new Error('Someone else is calling them right now. Try again in a few minutes.')
     }
-    const live = await cc.getLiveSession(listKey)
+    const { live, lastEnded } = await cc.getSessionOverview(listKey)
     // When this caller was given this person: the call's length in the history (ignored if stale).
     const mine = claims.find((c) => c.target_id === reg.id && c.caller_id === user.id)
     const startedAt = mine && Date.now() - mine.claimed_at < 60 * 60_000 ? mine.claimed_at : undefined
+    const sessionId = mine?.session_id ?? (
+      mine && lastEnded && mine.claimed_at >= lastEnded.started_at && mine.claimed_at <= (lastEnded.ended_at ?? 0)
+        ? lastEnded.id
+        : live?.id
+    )
     await bridge.recordCallOutcomeInConvex({
       registration_id: reg.id,
       outcome: input.outcome,
       note: input.note?.trim().slice(0, 500) || undefined,
       performed_by: user.id,
-      ...(live ? { session_id: live.id } : {}),
+      ...(sessionId ? { session_id: sessionId } : {}),
       ...(startedAt ? { started_at: startedAt } : {}),
     })
-    if (live) {
-      await cc.recordSessionOutcome({ session_id: live.id, caller_id: user.id, target_id: reg.id, target_name: reg.full_name, outcome: input.outcome })
+    if (sessionId) {
+      await cc.recordSessionOutcome({ session_id: sessionId, caller_id: user.id, target_id: reg.id, target_name: reg.full_name, outcome: input.outcome })
     }
     await cc.releaseClaim({ list_key: listKey, caller_id: user.id, target_id: reg.id })
     await logActivity({ category: 'calls', action: 'calls.outcome', summary: `Called ${reg.full_name}: ${input.outcome === 'confirmed' ? 'coming' : input.outcome === 'declined' ? 'not coming' : input.outcome === 'maybe' ? 'not sure' : 'no answer'}`, target: { type: 'camp_registration', id: reg.id, label: reg.full_name }, details: input.note ? { note: input.note.slice(0, 200) } : undefined })
@@ -600,13 +634,13 @@ export async function setMySmsNumberAction(input: { phone: string }): Promise<{ 
 export type SessionInvitee = { id: string; name: string; phone: string; message: string }
 
 /** Everyone who can make calls and has a number, minus anyone who replied STOP (and the sender). */
-async function inviteesFor(sender: AppUser): Promise<{ link: string; invitees: SessionInvitee[]; optedOut: number }> {
+async function inviteesFor(sender: AppUser, yearId: string): Promise<{ link: string; invitees: SessionInvitee[]; optedOut: number }> {
   const { fetchUsersFromConvex } = await import('@/lib/convex/core-bridge')
   const { isValidSmsPhone } = await import('@/lib/comms/sms-client')
   const { loadSmsOptOutSet, isOptedOut } = await import('@/lib/comms/opt-out')
   const { siteOrigin } = await import('@/lib/site-url')
   const { buildSessionInviteSms, sessionLink } = await import('@/lib/calls/invite')
-  const link = sessionLink(siteOrigin())
+  const link = sessionLink(siteOrigin(), yearId)
   const [users, optOut] = await Promise.all([fetchUsersFromConvex(), loadSmsOptOutSet()])
   let optedOut = 0
   const invitees: SessionInvitee[] = []
@@ -624,18 +658,20 @@ async function inviteesFor(sender: AppUser): Promise<{ link: string; invitees: S
 }
 
 /** The link to join, and who "Text the team" would reach (for the preview). */
-export async function getSessionInviteAction(): Promise<{
+export async function getSessionInviteAction(yearId?: string | null): Promise<{
   data: { link: string; invitees: SessionInvitee[]; optedOut: number; canText: boolean } | null
   error: string | null
 }> {
   try {
     const user = (await guard('camp.calls')) as AppUser | null
     if (!user) throw new Error('Sign in first.')
+    const { year } = await campYearContext(yearId)
+    if (!year) throw new Error('Camp year not found.')
     const { siteOrigin } = await import('@/lib/site-url')
     const { sessionLink } = await import('@/lib/calls/invite')
     const canText = hasPermission(user.role, 'camp.manage', user.permissions) && hasPermission(user.role, 'sms.send', user.permissions)
-    if (!canText) return { data: { link: sessionLink(siteOrigin()), invitees: [], optedOut: 0, canText }, error: null }
-    const { link, invitees, optedOut } = await inviteesFor(user)
+    if (!canText) return { data: { link: sessionLink(siteOrigin(), year.id), invitees: [], optedOut: 0, canText }, error: null }
+    const { link, invitees, optedOut } = await inviteesFor(user, year.id)
     return { data: { link, invitees, optedOut, canText }, error: null }
   } catch (error: unknown) {
     return { data: null, error: errorOf(error, 'Could not load the team') }
@@ -646,7 +682,7 @@ export async function getSessionInviteAction(): Promise<{
  * Text the session link to the chosen callers. The list is worked out again here (only people who
  * can make calls, with a number, who haven't opted out), whatever the page sent.
  */
-export async function textTeamSessionLinkAction(input: { userIds: string[] }): Promise<{
+export async function textTeamSessionLinkAction(input: { userIds: string[]; yearId?: string | null }): Promise<{
   data: { sent: number; failed: Array<{ name: string; reason: string }> } | null
   error: string | null
 }> {
@@ -656,11 +692,11 @@ export async function textTeamSessionLinkAction(input: { userIds: string[] }): P
     if (!hasPermission(user.role, 'sms.send', user.permissions)) throw new Error('You need the "Send SMS" permission to text the team.')
     const { sendSms, isSmsConfigured } = await import('@/lib/comms/sms-client')
     if (!isSmsConfigured()) throw new Error('SMS is not configured on this server.')
-    const { listKey } = await campContext(null)
+    const { year, listKey } = await campYearContext(input.yearId)
     const cc = await import('@/lib/convex/call-center-bridge')
-    if (!listKey || !(await cc.getLiveSession(listKey))) throw new Error('Start the session first, then invite the team.')
+    if (!year || !listKey || !(await cc.getLiveSession(listKey))) throw new Error('Start the session first, then invite the team.')
     const wanted = new Set(input.userIds)
-    const { invitees } = await inviteesFor(user)
+    const { invitees } = await inviteesFor(user, year.id)
     const chosen = invitees.filter((i) => wanted.has(i.id))
     if (!chosen.length) throw new Error('Choose who to text.')
     let sent = 0
@@ -714,7 +750,7 @@ export async function getCallTeamAction(yearId?: string | null): Promise<{
     const byId = new Map(users.map((u) => [u.id, u]))
     const live = listKey ? await cc.getLiveSession(listKey) : null
     const sessionPeople = live
-      ? (await cc.getSessionBoard(live.id)).people.filter((p) => Date.now() - p.last_seen < PRESENT_MS).map((p) => ({ user_id: p.user_id, name: p.name }))
+      ? (await cc.getSessionBoard(live.id)).people.filter((p) => Date.now() - p.last_seen < CALL_SESSION_PRESENCE_MS).map((p) => ({ user_id: p.user_id, name: p.name }))
       : []
     return {
       data: {
@@ -809,7 +845,7 @@ async function planShare(input: { yearId?: string | null; source: ShareSource; s
   if (input.source === 'session') {
     const live = listKey ? await cc.getLiveSession(listKey) : null
     if (!live) throw new Error('No session is running. Share among the call team instead.')
-    callerIds = (await cc.getSessionBoard(live.id)).people.filter((p) => Date.now() - p.last_seen < PRESENT_MS).map((p) => p.user_id)
+    callerIds = (await cc.getSessionBoard(live.id)).people.filter((p) => Date.now() - p.last_seen < CALL_SESSION_PRESENCE_MS).map((p) => p.user_id)
   } else {
     callerIds = team.filter((t) => t.active).map((t) => t.user_id)
   }

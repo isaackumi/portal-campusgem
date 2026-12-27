@@ -17,7 +17,6 @@ export function ShareOutDialog({
   open,
   onOpenChange,
   yearId,
-  sessionLive,
   sessionPeople,
   teamActive,
   counts,
@@ -27,7 +26,6 @@ export function ShareOutDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   yearId?: string | null
-  sessionLive: boolean
   sessionPeople: number
   teamActive: number
   /** Open calls without a caller, and all open calls (for the choice's labels). */
@@ -37,7 +35,7 @@ export function ShareOutDialog({
   onShared?: (textLists: boolean) => void
 }) {
   const { toast } = useToast()
-  const [source, setSource] = useState<ShareSource>(sessionLive ? 'session' : 'team')
+  const [source, setSource] = useState<ShareSource>(sessionPeople > 0 ? 'session' : 'team')
   const [scope, setScope] = useState<ShareScope>('unassigned')
   const [sameGender, setSameGender] = useState(true)
   const [matchTakes, setMatchTakes] = useState(true)
@@ -48,11 +46,11 @@ export function ShareOutDialog({
 
   useEffect(() => {
     if (!open) return
-    setSource(sessionLive && sessionPeople > 0 ? 'session' : 'team')
+    setSource(sessionPeople > 0 ? 'session' : 'team')
     setPlan(null)
     setShared(null)
     setError(null)
-  }, [open, sessionLive, sessionPeople])
+  }, [open, sessionPeople])
 
   // Any change to the choices makes the old preview out of date.
   useEffect(() => setPlan(null), [source, scope, sameGender, matchTakes])
@@ -139,11 +137,11 @@ export function ShareOutDialog({
           <div className="grid gap-5">
             <fieldset className="grid gap-2">
               <legend className="app-overline mb-1.5">Who calls</legend>
-              <button type="button" className={option(source === 'session', !sessionLive || sessionPeople === 0)} disabled={!sessionLive || sessionPeople === 0} onClick={() => setSource('session')}>
+              <button type="button" className={option(source === 'session', sessionPeople === 0)} disabled={sessionPeople === 0} onClick={() => setSource('session')}>
                 <Users className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                 <span>
                   <span className="block font-semibold text-neutral-900 dark:text-neutral-50">People in the session · {sessionPeople}</span>
-                  <span className="block text-[13px] text-neutral-600 dark:text-neutral-400">{sessionLive ? 'Everyone who has joined right now.' : 'No session is running.'}</span>
+                  <span className="block text-[13px] text-neutral-600 dark:text-neutral-400">{sessionPeople ? 'Callers online in the shared session.' : 'No callers are online.'}</span>
                 </span>
               </button>
               <button type="button" className={option(source === 'team', teamActive === 0)} disabled={teamActive === 0} onClick={() => setSource('team')}>

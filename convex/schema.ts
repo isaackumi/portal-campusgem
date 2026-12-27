@@ -863,6 +863,7 @@ export default defineSchema({
    */
   call_claims: defineTable({
     list_key: v.string(),
+    session_id: v.optional(v.id('call_sessions')),
     target_id: v.string(),
     caller_id: v.string(),
     claimed_at: v.number(),
@@ -880,11 +881,13 @@ export default defineSchema({
     segment: v.string(),
     started_by: v.string(),
     started_at: v.number(),
+    last_activity_at: v.optional(v.number()),
     ended_at: v.optional(v.number()),
+    end_reason: v.optional(v.union(v.literal('manual'), v.literal('inactivity'), v.literal('time_limit'))),
     status: v.union(v.literal('live'), v.literal('ended')),
     /** "Next person" gives men to men and women to women (when both are known). */
     same_gender: v.optional(v.boolean()),
-  }).index('by_list_status', ['list_key', 'status']),
+  }).index('by_list_status', ['list_key', 'status']).index('by_status', ['status']),
 
   /**
    * The call team: who gets call lists when calls are shared out with no session running, and how

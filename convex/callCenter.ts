@@ -7,9 +7,9 @@
  * first free person without two callers ever getting the same one.
  */
 import { v } from 'convex/values'
-import { isLiveSession, sessionChangeError } from './lib/states/callSession'
-import { mutation, query } from './_generated/server'
-import type { Id } from './_generated/dataModel'
+import { callSessionDeadline, isLiveSession, sessionChangeError } from './lib/states/callSession'
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import type { Doc } from './_generated/dataModel'
 import { assertServerSecret } from './lib/serverSecret'
 
 // --- Claims ------------------------------------------------------------------------------------
@@ -23,14 +23,21 @@ export const claimNextWithSecret = mutation({
   args: {
     secret: v.string(),
     list_key: v.string(),
+    session_id: v.optional(v.id('call_sessions')),
     caller_id: v.string(),
     candidate_ids: v.array(v.string()),
     ttl_ms: v.number(),
   },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, { secret, list_key, caller_id, candidate_ids, ttl_ms }) => {
+  handler: async (ctx, { secret, list_key, session_id, caller_id, candidate_ids, ttl_ms }) => {
     assertServerSecret(secret)
     const now = Date.now()
+    const session = session_id
+      ? await withLegacyActivity(ctx, await ctx.db.get(session_id))
+      : await liveSessionDoc(ctx, list_key)
+    if (!session || session.list_key !== list_key || !isLiveSession(session, now)) {
+      throw new Error('This calling session has ended. Open the current session to continue.')
+    }
     const mine = await ctx.db
       .query('call_claims')
       .withIndex('by_caller', (q) => q.eq('caller_id', caller_id))
@@ -49,7 +56,8 @@ export const claimNextWithSecret = mutation({
         .first()
       if (claim && claim.expires_at > now) continue
       if (claim) await ctx.db.delete(claim._id)
-      await ctx.db.insert('call_claims', { list_key, target_id, caller_id, claimed_at: now, expires_at: now + ttl_ms })
+      await ctx.db.insert('call_claims', { list_key, session_id: session._id, target_id, caller_id, claimed_at: now, expires_at: now + ttl_ms })
+      await ctx.db.patch(session._id, { last_activity_at: now })
       return target_id
     }
     return null
@@ -73,18 +81,19 @@ export const releaseClaimWithSecret = mutation({
 
 /** Who holds whom right now in a list (expired claims left out). */
 export const listClaimsWithSecret = query({
-  args: { secret: v.string(), list_key: v.string() },
-  returns: v.array(v.object({ target_id: v.string(), caller_id: v.string(), claimed_at: v.number() })),
-  handler: async (ctx, { secret, list_key }) => {
+  args: { secret: v.string(), list_key: v.string(), now: v.optional(v.number()) },
+  returns: v.array(v.object({
+    target_id: v.string(), caller_id: v.string(), claimed_at: v.number(), session_id: v.optional(v.id('call_sessions')),
+  })),
+  handler: async (ctx, { secret, list_key, now = Date.now() }) => {
     assertServerSecret(secret)
-    const now = Date.now()
     const claims = await ctx.db
       .query('call_claims')
       .withIndex('by_list', (q) => q.eq('list_key', list_key))
       .collect()
     return claims
       .filter((c) => c.expires_at > now)
-      .map((c) => ({ target_id: c.target_id, caller_id: c.caller_id, claimed_at: c.claimed_at }))
+      .map((c) => ({ target_id: c.target_id, caller_id: c.caller_id, claimed_at: c.claimed_at, session_id: c.session_id }))
   },
 })
 
@@ -98,21 +107,34 @@ const sessionShape = v.object({
   started_by: v.string(),
   started_at: v.number(),
   ended_at: v.optional(v.number()),
+  end_reason: v.optional(v.union(v.literal('manual'), v.literal('inactivity'), v.literal('time_limit'))),
+  expires_at: v.number(),
   status: v.string(),
   same_gender: v.optional(v.boolean()),
+  created: v.optional(v.boolean()),
 })
 
-function sessionOut(doc: {
-  _id: Id<'call_sessions'>
-  list_key: string
-  title: string
-  segment: string
-  started_by: string
-  started_at: number
-  ended_at?: number
-  status: string
-  same_gender?: boolean
-}) {
+type SessionDoc = Doc<'call_sessions'>
+
+async function withLegacyActivity(ctx: QueryCtx | MutationCtx, doc: SessionDoc | null) {
+  if (!doc || doc.status !== 'live' || doc.last_activity_at !== undefined) return doc
+  const lastCall = await ctx.db.query('call_session_outcomes')
+    .withIndex('by_session', (q) => q.eq('session_id', doc._id)).order('desc').first()
+  return { ...doc, last_activity_at: Math.max(doc.started_at, lastCall?.at ?? 0) }
+}
+
+async function liveSessionDoc(ctx: QueryCtx | MutationCtx, listKey: string) {
+  const doc = await ctx.db.query('call_sessions')
+    .withIndex('by_list_status', (q) => q.eq('list_key', listKey).eq('status', 'live')).first()
+  return withLegacyActivity(ctx, doc)
+}
+
+function expiredSession(doc: SessionDoc) {
+  const { at, reason } = callSessionDeadline(doc)
+  return { status: 'ended' as const, ended_at: at, end_reason: reason }
+}
+
+function sessionOut(doc: SessionDoc) {
   return {
     id: doc._id as string,
     list_key: doc.list_key,
@@ -121,6 +143,8 @@ function sessionOut(doc: {
     started_by: doc.started_by,
     started_at: doc.started_at,
     ...(doc.ended_at !== undefined ? { ended_at: doc.ended_at } : {}),
+    end_reason: doc.end_reason,
+    expires_at: callSessionDeadline(doc).at,
     status: doc.status,
     ...(doc.same_gender !== undefined ? { same_gender: doc.same_gender } : {}),
   }
@@ -128,15 +152,29 @@ function sessionOut(doc: {
 
 /** The live session for a list, if one is running. */
 export const getLiveSessionWithSecret = query({
-  args: { secret: v.string(), list_key: v.string() },
+  args: { secret: v.string(), list_key: v.string(), now: v.optional(v.number()) },
   returns: v.union(sessionShape, v.null()),
-  handler: async (ctx, { secret, list_key }) => {
+  handler: async (ctx, { secret, list_key, now = Date.now() }) => {
     assertServerSecret(secret)
-    const live = await ctx.db
-      .query('call_sessions')
-      .withIndex('by_list_status', (q) => q.eq('list_key', list_key).eq('status', 'live'))
-      .first()
-    return live ? sessionOut(live) : null
+    const live = await liveSessionDoc(ctx, list_key)
+    return live && isLiveSession(live, now) ? sessionOut(live) : null
+  },
+})
+
+export const getSessionOverviewWithSecret = query({
+  args: { secret: v.string(), list_key: v.string(), now: v.number() },
+  returns: v.object({ live: v.union(sessionShape, v.null()), lastEnded: v.union(sessionShape, v.null()) }),
+  handler: async (ctx, { secret, list_key, now }) => {
+    assertServerSecret(secret)
+    const [candidate, lastEnded] = await Promise.all([
+      liveSessionDoc(ctx, list_key),
+      ctx.db.query('call_sessions')
+        .withIndex('by_list_status', (q) => q.eq('list_key', list_key).eq('status', 'ended')).order('desc').first(),
+    ])
+    if (candidate && !isLiveSession(candidate, now)) {
+      return { live: null, lastEnded: sessionOut({ ...candidate, ...expiredSession(candidate) }) }
+    }
+    return { live: candidate ? sessionOut(candidate) : null, lastEnded: lastEnded ? sessionOut(lastEnded) : null }
   },
 })
 
@@ -146,23 +184,23 @@ export const startSessionWithSecret = mutation({
   returns: sessionShape,
   handler: async (ctx, { secret, list_key, title, segment, started_by, same_gender }) => {
     assertServerSecret(secret)
-    const live = await ctx.db
-      .query('call_sessions')
-      .withIndex('by_list_status', (q) => q.eq('list_key', list_key).eq('status', 'live'))
-      .first()
-    if (live) return sessionOut(live)
+    const now = Date.now()
+    const live = await liveSessionDoc(ctx, list_key)
+    if (live && isLiveSession(live, now)) return { ...sessionOut(live), created: false }
+    if (live) await ctx.db.patch(live._id, expiredSession(live))
     const id = await ctx.db.insert('call_sessions', {
       list_key,
       title: title.slice(0, 80),
       segment,
       started_by,
-      started_at: Date.now(),
+      started_at: now,
+      last_activity_at: now,
       status: 'live',
       ...(same_gender !== undefined ? { same_gender } : {}),
     })
     const doc = await ctx.db.get(id)
     if (!doc) throw new Error('Could not start the session')
-    return sessionOut(doc)
+    return { ...sessionOut(doc), created: true }
   },
 })
 
@@ -172,9 +210,10 @@ export const setSessionSegmentWithSecret = mutation({
   returns: v.null(),
   handler: async (ctx, { secret, session_id, segment, same_gender }) => {
     assertServerSecret(secret)
-    const refused = sessionChangeError(await ctx.db.get(session_id))
+    const now = Date.now()
+    const refused = sessionChangeError(await withLegacyActivity(ctx, await ctx.db.get(session_id)), now)
     if (refused) throw new Error(refused)
-    await ctx.db.patch(session_id, { segment, ...(same_gender !== undefined ? { same_gender } : {}) })
+    await ctx.db.patch(session_id, { segment, last_activity_at: now, ...(same_gender !== undefined ? { same_gender } : {}) })
     return null
   },
 })
@@ -190,8 +229,38 @@ export const endSessionWithSecret = mutation({
     assertServerSecret(secret)
     const session = await ctx.db.get(session_id)
     if (!session || session.status === 'ended') return null
-    await ctx.db.patch(session_id, { status: 'ended', ended_at: Date.now() })
+    const now = Date.now()
+    const withActivity = await withLegacyActivity(ctx, session)
+    await ctx.db.patch(session_id, withActivity && !isLiveSession(withActivity, now)
+      ? expiredSession(withActivity)
+      : { status: 'ended', ended_at: now, end_reason: 'manual' })
     return null
+  },
+})
+
+export const keepSessionOpenWithSecret = mutation({
+  args: { secret: v.string(), session_id: v.id('call_sessions') },
+  returns: v.null(),
+  handler: async (ctx, { secret, session_id }) => {
+    assertServerSecret(secret)
+    const now = Date.now()
+    const refused = sessionChangeError(await withLegacyActivity(ctx, await ctx.db.get(session_id)), now)
+    if (refused) throw new Error(refused)
+    await ctx.db.patch(session_id, { last_activity_at: now })
+    return null
+  },
+})
+
+/** Persist expired sessions even when every caller has closed the app. */
+export const expireStaleSessions = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now()
+    const sessions = await ctx.db.query('call_sessions').withIndex('by_status', (q) => q.eq('status', 'live')).collect()
+    await Promise.all(sessions.map(async (doc) => {
+      const session = await withLegacyActivity(ctx, doc)
+      if (session && !isLiveSession(session, now)) await ctx.db.patch(session._id, expiredSession(session))
+    }))
   },
 })
 
@@ -201,14 +270,15 @@ export const heartbeatWithSecret = mutation({
   returns: v.null(),
   handler: async (ctx, { secret, session_id, user_id, name }) => {
     assertServerSecret(secret)
-    // Presence only counts while the session is live (a late heartbeat after "End" is ignored).
-    if (!isLiveSession(await ctx.db.get(session_id))) return null
     const now = Date.now()
+    if (!isLiveSession(await withLegacyActivity(ctx, await ctx.db.get(session_id)), now)) return null
     const row = await ctx.db
       .query('call_session_people')
       .withIndex('by_session_user', (q) => q.eq('session_id', session_id).eq('user_id', user_id))
       .first()
-    if (row) await ctx.db.patch(row._id, { last_seen: now, name })
+    // Presence tracks who is viewing the session. Calling activity controls expiry.
+    if (row && (now - row.last_seen >= 30_000 || row.name !== name)) await ctx.db.patch(row._id, { last_seen: now, name })
+    else if (row) return null
     else await ctx.db.insert('call_session_people', { session_id, user_id, name, joined_at: now, last_seen: now })
     return null
   },
@@ -227,14 +297,18 @@ export const recordSessionOutcomeWithSecret = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     assertServerSecret(args.secret)
+    const session = await withLegacyActivity(ctx, await ctx.db.get(args.session_id))
+    if (!session) return null
+    const now = Date.now()
     await ctx.db.insert('call_session_outcomes', {
       session_id: args.session_id,
       caller_id: args.caller_id,
       target_id: args.target_id,
       target_name: args.target_name.slice(0, 120),
       outcome: args.outcome,
-      at: Date.now(),
+      at: now,
     })
+    if (isLiveSession(session, now)) await ctx.db.patch(session._id, { last_activity_at: now })
     return null
   },
 })

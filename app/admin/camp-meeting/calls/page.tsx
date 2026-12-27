@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowRight,
   ArrowUpRight,
   ListChecks,
   MoreHorizontal,
@@ -56,7 +55,9 @@ import { TextRegistrantsDialog } from '@/components/camp/calls/text-registrants-
 import { OutcomeBadge, outcomeSegments } from '@/components/camp/call-outcome'
 import { PhoneLink, QuickContactButtons } from '@/components/contact/phone-link'
 import { useCampFollowUpMessage } from '@/components/camp/use-camp-follow-up-message'
-import { getCallTeamAction, getLiveSessionInfoAction } from '@/lib/actions/call-center'
+import { getCallTeamAction } from '@/lib/actions/call-center'
+import { CallingSessionLink } from '@/components/calls/calling-session-link'
+import { callSessionPath } from '@/lib/calls/invite'
 import { ShareOutDialog } from '@/components/calls/share-out-dialog'
 import { CallersBoard } from '@/components/calls/callers-board'
 import { CALL_SEGMENTS, isCallSegment, matchesSegment, type CallSegment } from '@/lib/calls/queue'
@@ -122,17 +123,11 @@ function CallsWorkspace() {
   useEffect(() => setLimit(PAGE_SIZE), [query, callerFilter, outcomeFilter, view, segment])
 
   const team = useQuery({
-    queryKey: ['call-team'],
+    queryKey: ['call-team', yearParam ?? 'active'],
     enabled: !!data?.canManage,
     queryFn: async () => (await getCallTeamAction(yearParam)).data,
     staleTime: 30_000,
   })
-  const live = useQuery({
-    queryKey: ['call-session-live', yearParam ?? 'active'],
-    queryFn: async () => (await getLiveSessionInfoAction(yearParam)).data,
-    refetchInterval: 30_000,
-  })
-
   const regs = useMemo(() => data?.registrations ?? [], [data])
   const peopleById = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p])), [data])
   const summary = useMemo(() => summarizeCallCampaign(regs), [regs])
@@ -265,15 +260,10 @@ function CallsWorkspace() {
   const confirmedPct = summary.total ? Math.round((summary.byOutcome.confirmed / summary.total) * 100) : 0
 
   return (
-    <div className="mx-auto max-w-7xl pb-28">
+    <div className="dashboard-shell pb-28">
       <PageHeader
-        eyebrow={`Camp meeting ${year.year}`}
-        title="Call center"
-        description={
-          data.canManage
-            ? 'Split registrants among callers, text them their lists, and watch confirmations come in.'
-            : 'Call each person on your list and tap what they said. Your updates reach the camp team straight away.'
-        }
+        title="Call Center"
+        description={`Camp ${year.year}`}
         actions={
           <>
             {data.years.length > 1 ? (
@@ -310,7 +300,7 @@ function CallsWorkspace() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild className="cursor-pointer gap-2.5 py-2">
-                  <Link href="/admin/camp-meeting/calls/session">
+                  <Link href={callSessionPath(year.id)}>
                     <Radio className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
                     Calling session
                   </Link>
@@ -352,29 +342,7 @@ function CallsWorkspace() {
         }
       />
 
-      {/* The team calling together: join if it's live; managers start one. */}
-      {live.data || data.canManage ? (
-        <Link
-          href="/admin/camp-meeting/calls/session"
-          className={cn(
-            'mb-4 flex items-center gap-3 rounded-xl border p-4 transition-colors',
-            live.data
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100 dark:hover:bg-emerald-950/60'
-              : 'border-neutral-200 bg-white text-neutral-900 hover:border-brand-300 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-100 dark:hover:border-brand-700'
-          )}
-        >
-          <Radio className={cn('h-5 w-5 shrink-0', live.data ? 'animate-pulse motion-reduce:animate-none' : 'text-brand-600 dark:text-brand-400')} aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold">{live.data ? `Calling session live: ${live.data.title}` : 'Start a calling session'}</span>
-            <span className="block text-sm opacity-80">
-              {live.data
-                ? 'Join on your phone and take people from the shared list.'
-                : 'Get the team together: everyone taps "Next person" and gets someone nobody else is calling, with a live board.'}
-            </span>
-          </span>
-          <ArrowRight className="h-5 w-5 shrink-0" aria-hidden />
-        </Link>
-      ) : null}
+      <CallingSessionLink yearId={year.id} canStart={data.canManage} />
 
       {data.canManage ? (
         <section data-tour="calls-progress" aria-label="Campaign progress">
@@ -431,7 +399,7 @@ function CallsWorkspace() {
               document.getElementById('call-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }
           }}
-          onSplit={() => setShareOpen(true)}
+          onSplit={() => { void team.refetch(); setShareOpen(true) }}
           onChanged={() => {
             void team.refetch()
             void refresh()
@@ -439,9 +407,9 @@ function CallsWorkspace() {
         />
       ) : null}
 
-      <div className="mt-6 flex flex-col gap-3">
+      <section aria-label="Call queue filters" className="dashboard-panel flex flex-col gap-3 p-4 sm:p-5">
         {data.canManage ? (
-          <div data-tour="calls-views" role="tablist" aria-label="Whose calls" className="inline-flex w-fit rounded-lg bg-neutral-200/60 p-1 dark:bg-neutral-800">
+          <div data-tour="calls-views" role="group" aria-label="Whose calls" className="inline-flex w-fit rounded-lg bg-neutral-200/60 p-1 dark:bg-neutral-800">
             {(
               [
                 ['team', `Everyone · ${summary.total}`],
@@ -450,8 +418,8 @@ function CallsWorkspace() {
             ).map(([id, label]) => (
               <button
                 key={id}
-                role="tab"
-                aria-selected={view === id}
+                type="button"
+                aria-pressed={view === id}
                 onClick={() => setView(id)}
                 className={cn(
                   'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
@@ -552,7 +520,7 @@ function CallsWorkspace() {
             </button>
           ) : null}
         </p>
-      </div>
+      </section>
 
       {view === 'mine' ? (
         visible.length === 0 ? (
@@ -737,8 +705,7 @@ function CallsWorkspace() {
           <ShareOutDialog
             open={shareOpen}
             onOpenChange={setShareOpen}
-            yearId={yearParam}
-            sessionLive={!!live.data}
+            yearId={year.id}
             sessionPeople={team.data?.sessionPeople.length ?? 0}
             teamActive={(team.data?.team ?? []).filter((t) => t.active).length}
             counts={{ unassigned: unassignedOpen, open: summary.open }}
@@ -783,6 +750,11 @@ function EmptyState({ title, body }: { title: string; body: string }) {
   )
 }
 
+function ScopedCallsWorkspace() {
+  const year = useSearchParams().get('year')
+  return <CallsWorkspace key={year ?? 'active'} />
+}
+
 export default function CampCallsPage() {
   return (
     <Suspense
@@ -792,7 +764,7 @@ export default function CampCallsPage() {
         </div>
       }
     >
-      <CallsWorkspace />
+      <ScopedCallsWorkspace />
     </Suspense>
   )
 }
