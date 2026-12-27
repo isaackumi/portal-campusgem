@@ -265,8 +265,8 @@ export function CampTrendAnalysisPanel({ trends, revenue, yearCount }: Props) {
               </ul>
               <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-200/80 dark:border-white/[0.06] text-left text-neutral-500 dark:text-neutral-400">
+                <thead className="bg-background/70">
+                  <tr className="border-b border-card-edge text-left text-neutral-500 dark:text-neutral-400">
                     <th className="pb-2 pr-4 font-medium">Year</th>
                     <th className="pb-2 pr-4 font-medium">Total</th>
                     <th className="pb-2 pr-4 font-medium">Growth</th>
@@ -280,7 +280,7 @@ export function CampTrendAnalysisPanel({ trends, revenue, yearCount }: Props) {
                 </thead>
                 <tbody>
                   {trends.kpiByYear.map((row) => (
-                    <tr key={row.year} className="border-b last:border-0">
+                    <tr key={row.year} className="border-b border-card-edge last:border-0">
                       <td className="py-3 pr-4 font-semibold">
                         {row.year}
                         {row.theme ? (
@@ -338,7 +338,7 @@ export function CampTrendAnalysisPanel({ trends, revenue, yearCount }: Props) {
               <AnalyticsCohortRetentionChart cohorts={trends.cohortRetention} height={300} />
               <div className="overflow-x-auto rounded-lg border border-neutral-200/80 dark:border-white/[0.06]">
                 <table className="w-full text-sm sm:min-w-[560px]">
-                  <thead className="bg-neutral-50 dark:bg-white/[0.04]">
+                  <thead className="bg-background/70">
                     <tr className="text-left text-neutral-500 dark:text-neutral-400">
                       <th className="sticky left-0 bg-neutral-50 px-3 py-2 font-medium dark:bg-neutral-800">Cohort</th>
                       <th className="px-3 py-2 font-medium">Size</th>
@@ -353,7 +353,7 @@ export function CampTrendAnalysisPanel({ trends, revenue, yearCount }: Props) {
                     {trends.cohortRetention
                       .filter((c) => c.cohortSize > 0)
                       .map((cohort) => (
-                        <tr key={cohort.cohortYear} className="border-t border-neutral-200/80 dark:border-white/[0.06]">
+                        <tr key={cohort.cohortYear} className="border-t border-card-edge">
                           <td className="sticky left-0 bg-white px-3 py-2 font-semibold dark:bg-neutral-800">{cohort.cohortYear}</td>
                           <td className="px-3 py-2 tabular-nums">{cohort.cohortSize}</td>
                           {cohort.returnsByYear.map((ret) => (

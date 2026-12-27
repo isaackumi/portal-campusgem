@@ -6,7 +6,7 @@ const Table = React.forwardRef<
   HTMLTableElement,
   React.HTMLAttributes<HTMLTableElement>
 >(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-auto">
+  <div className="relative w-full overflow-auto overscroll-x-contain">
     <table
       ref={ref}
       className={cn("w-full caption-bottom text-sm", className)}
@@ -23,7 +23,7 @@ const TableHeader = React.forwardRef<
   <thead
     ref={ref}
     className={cn(
-      "bg-neutral-50/80 dark:bg-neutral-900/60 [&_tr]:border-b [&_tr]:border-neutral-200/80 [&_tr]:hover:bg-transparent dark:[&_tr]:border-neutral-800",
+      "bg-background/70 [&_tr]:border-b [&_tr]:border-card-edge [&_tr]:hover:bg-transparent dark:[&_tr]:hover:bg-transparent",
       className
     )}
     {...props}
@@ -50,7 +50,7 @@ const TableFooter = React.forwardRef<
   <tfoot
     ref={ref}
     className={cn(
-      "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+      "border-t border-card-edge bg-background/70 font-medium [&>tr]:last:border-b-0",
       className
     )}
     {...props}
@@ -65,7 +65,7 @@ const TableRow = React.forwardRef<
   <tr
     ref={ref}
     className={cn(
-      "border-b border-neutral-100 transition-colors hover:bg-neutral-50/70 data-[state=selected]:bg-brand-50/60 dark:border-neutral-800/80 dark:hover:bg-neutral-800/40 dark:data-[state=selected]:bg-brand-950/30",
+      "border-b border-card-edge transition-colors hover:bg-muted/70 dark:hover:bg-white/[0.04] data-[state=selected]:bg-accent data-[state=selected]:hover:bg-accent dark:data-[state=selected]:hover:bg-accent",
       className
     )}
     {...props}
@@ -95,7 +95,7 @@ const TableCell = React.forwardRef<
   <td
     ref={ref}
     className={cn(
-      "px-4 py-3 align-middle text-neutral-700 first:pl-5 last:pr-5 dark:text-neutral-300 [&:has([role=checkbox])]:pr-0",
+      "px-4 py-3 align-middle text-card-foreground first:pl-5 last:pr-5 [&:has([role=checkbox])]:pr-0",
       className
     )}
     {...props}

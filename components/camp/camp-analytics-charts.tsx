@@ -101,7 +101,7 @@ export function CampDemographicTrendTable({
       <AnalyticsDemographicTrendChart rows={rows} height={280} />
       <div className="overflow-x-auto rounded-lg border border-neutral-200/80 dark:border-white/[0.06]">
         <table className="w-full text-sm sm:min-w-[480px]">
-          <thead className="bg-neutral-50 dark:bg-white/[0.04]">
+          <thead className="bg-background/70">
             <tr className="text-left text-neutral-500 dark:text-neutral-400">
               <th className="sticky left-0 bg-neutral-50 px-3 py-2 font-medium dark:bg-neutral-800">{title}</th>
               {years.map((year) => (
@@ -113,7 +113,7 @@ export function CampDemographicTrendTable({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.label} className="border-t border-neutral-200/80 dark:border-white/[0.06]">
+              <tr key={row.label} className="border-t border-card-edge">
                 <td className="sticky left-0 bg-white px-3 py-2 font-medium text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">{row.label}</td>
                 {row.values.map((value) => (
                   <td key={`${row.label}-${value.year}`} className="whitespace-nowrap px-3 py-2 tabular-nums text-neutral-600 dark:text-neutral-400">

@@ -12,7 +12,7 @@ import { useVisibleNav } from '@/lib/navigation/use-visible-nav'
 import { InstallAppNavItem } from '@/components/install-app'
 import { InboxUnreadBadge } from '@/components/inbox/inbox-unread-badge'
 import { useInstallApp } from '@/components/pwa-provider'
-import { ChevronRightIcon, Cross2Icon } from '@radix-ui/react-icons'
+import { ChevronRight, X } from 'lucide-react'
 
 interface SidebarProps {
   className?: string
@@ -78,7 +78,7 @@ function NavItem({
         data-tour={navItemTourId(item.href)}
         className={cn('sidebar-nav-item group', collapsed && 'justify-center px-0')}
       >
-        <Icon className="sidebar-nav-icon h-4 w-4 shrink-0" aria-hidden />
+        <Icon className="sidebar-nav-icon h-4 w-4 shrink-0" strokeWidth={1.65} aria-hidden />
         {!collapsed && <span className="truncate">{item.name}</span>}
         {item.badge === 'inbox-unread' ? <InboxUnreadBadge collapsed={collapsed} /> : null}
       </button>
@@ -118,7 +118,7 @@ function NavGroup({
         className="sidebar-group-toggle group"
       >
         <span className="truncate">{section.title}</span>
-        <ChevronRightIcon
+        <ChevronRight
           className={cn('h-3.5 w-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200', open && 'rotate-90')}
           aria-hidden
         />
@@ -333,7 +333,7 @@ export function MobileSidebar({
                 className="sidebar-sign-out ml-auto h-10 w-10 shrink-0"
                 aria-label="Close menu"
               >
-                <Cross2Icon className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden />
               </Button>
             }
           />

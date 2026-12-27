@@ -22,7 +22,7 @@ import { ContactRowActions } from '@/components/contacts/contact-row-actions'
 import { followUpBoardHref, summarizeFollowUpSla } from '@/lib/camp/follow-up-sla'
 import { birthdayPartsFromDob, daysUntilNextBirthday } from '@/lib/birthdays/upcoming-birthdays'
 import { cn } from '@/lib/utils'
-import { StatCard } from '@/components/ui/stat-card'
+import { StatCard, type StatPlate } from '@/components/ui/stat-card'
 import { InstallAppCard } from '@/components/install-app'
 import { PersonLabel, displayName } from '@/components/ui/person'
 import {
@@ -360,6 +360,7 @@ function DashboardContent() {
     value: ReactNode
     sub: string
     tone?: 'default' | 'warning' | 'success'
+    plate: StatPlate
     icon: typeof Users
     href?: string
     trend?: number | null
@@ -367,6 +368,7 @@ function DashboardContent() {
     ? [
         {
           label: 'Camp registrations',
+          plate: 'lilac',
           value: pending(activeYearRegistrations.length),
           sub: campYear ? `Camp ${campYear.year} · ${contactTrend.new7 + contactTrend.returning7} this week` : 'Active camp year',
           icon: Tent,
@@ -375,6 +377,7 @@ function DashboardContent() {
         },
         {
           label: 'Camp contacts',
+          plate: 'mint',
           value: campLoading ? '…' : campRows.length,
           sub: `${linkedContacts} linked to members`,
           icon: Contact,
@@ -382,6 +385,7 @@ function DashboardContent() {
         },
         {
           label: 'Confirmed coming',
+          plate: 'blue',
           value: pending(callSummary.expected),
           sub: callSummary.open > 0 ? `${callSummary.open} still to reach` : 'Everyone reached',
           tone: callSummary.open > 0 ? 'warning' : 'success',
@@ -390,6 +394,7 @@ function DashboardContent() {
         },
         {
           label: 'My follow-ups',
+          plate: 'peach',
           value: pending(myPendingFollowUps),
           sub: myPendingFollowUps > 0 ? 'Pending, assigned to you' : 'Nothing waiting on you',
           tone: myPendingFollowUps > 0 ? 'warning' : 'success',
@@ -398,10 +403,10 @@ function DashboardContent() {
         },
       ]
     : [
-        { label: 'People', value: usersLoading ? '…' : (allUsers ?? []).length, sub: 'In the church directory', icon: Users, href: can('members.view') ? '/members' : undefined },
-        { label: 'Administrators', value: usersLoading ? '…' : totalAdmins, sub: 'Accounts with admin access', icon: ShieldCheck },
-        { label: 'Birthdays today', value: todayBirthdays.length, sub: 'Members celebrating today', icon: Cake, href: can('celebrations.view') ? '/celebrations' : undefined },
-        { label: 'Birthdays this week', value: upcomingBirthdays.length, sub: 'Next 7 days', icon: CalendarClock, href: can('celebrations.view') ? '/celebrations' : undefined },
+        { label: 'People', plate: 'blue', value: usersLoading ? '…' : (allUsers ?? []).length, sub: 'In the church directory', icon: Users, href: can('members.view') ? '/members' : undefined },
+        { label: 'Administrators', plate: 'lilac', value: usersLoading ? '…' : totalAdmins, sub: 'Accounts with admin access', icon: ShieldCheck },
+        { label: 'Birthdays today', plate: 'amber', value: todayBirthdays.length, sub: 'Members celebrating today', icon: Cake, href: can('celebrations.view') ? '/celebrations' : undefined },
+        { label: 'Birthdays this week', plate: 'green', value: upcomingBirthdays.length, sub: 'Next 7 days', icon: CalendarClock, href: can('celebrations.view') ? '/celebrations' : undefined },
       ]
 
   const unassignedCount = activeYearRegistrations.filter(
@@ -645,6 +650,7 @@ function DashboardContent() {
               value={kpi.value}
               sub={kpi.sub}
               tone={kpi.tone}
+              plate={kpi.plate}
               icon={kpi.icon}
               href={kpi.href}
               trend={kpi.trend}

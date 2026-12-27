@@ -320,8 +320,8 @@ function CallersView({
       {/* Larger screens: the full table. */}
       <div className="dashboard-panel hidden overflow-x-auto lg:block">
         <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200/80 text-left dark:border-white/[0.08]">
+          <thead className="bg-background/70">
+            <tr className="border-b border-card-edge text-left">
               {['Caller', 'Calls', 'People', 'Reached', 'Coming', 'Not sure', 'Not coming', 'No answer', 'Per person', 'Pace', 'Sessions', 'Last call'].map((h, i) => (
                 <th key={h} className={cn('app-overline whitespace-nowrap px-3 py-3 font-semibold', i > 0 && 'text-right', i === 0 && 'pl-5')}>
                   {h}
@@ -329,10 +329,21 @@ function CallersView({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-neutral-100 dark:divide-white/[0.06]">
+          <tbody className="divide-y divide-card-edge">
             {stats.map((s) => (
               <tr key={s.caller_id} onClick={() => onOpen(s.caller_id)} className="cursor-pointer hover:bg-neutral-50 dark:hover:bg-white/[0.04]">
-                <td className="max-w-[14rem] truncate py-2.5 pl-5 pr-3 font-medium text-neutral-900 dark:text-neutral-50">{nameOf(s.caller_id)}</td>
+                <td className="max-w-[14rem] py-2.5 pl-5 pr-3">
+                  <button
+                    type="button"
+                    className="block max-w-full truncate rounded-sm text-left font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onOpen(s.caller_id)
+                    }}
+                  >
+                    {nameOf(s.caller_id)}
+                  </button>
+                </td>
                 <td className="px-3 text-right font-semibold tabular-nums text-neutral-900 dark:text-neutral-50">{s.calls}</td>
                 <td className="px-3 text-right tabular-nums text-neutral-700 dark:text-neutral-300">{s.people}</td>
                 <td className="px-3 text-right tabular-nums text-neutral-700 dark:text-neutral-300">{pct(s.reachRate)}</td>

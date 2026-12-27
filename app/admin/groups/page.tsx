@@ -309,8 +309,8 @@ export default function GroupsManagementPage() {
         <div className="dashboard-panel overflow-hidden p-0">
           {/* Wide screens: a table you can scan */}
           <table className="hidden w-full text-sm md:table">
-            <thead>
-              <tr className="border-b border-neutral-200/80 text-left text-xs font-medium text-neutral-500 dark:border-white/[0.06] dark:text-neutral-400">
+            <thead className="bg-background/70">
+              <tr className="border-b border-card-edge text-left text-xs font-medium text-neutral-500 dark:text-neutral-400">
                 <th scope="col" className="px-4 py-2.5 font-medium">Group</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Leaders</th>
                 <th scope="col" className="px-4 py-2.5 text-right font-medium">Members</th>
@@ -318,7 +318,7 @@ export default function GroupsManagementPage() {
                 <th scope="col" className="w-12 px-2 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-100 dark:divide-white/[0.06]">
+            <tbody className="divide-y divide-card-edge">
               {shown.map((g) => {
                 const leaders = leaderText(g)
                 return (

@@ -97,7 +97,7 @@ export function DataTable<TData, TValue>({
       ) : null}
 
       {renderMobileRow ? (
-        <ul className="divide-y divide-neutral-100 overflow-hidden rounded-xl border border-neutral-200/80 bg-white shadow-card dark:divide-white/[0.06] dark:border-white/[0.06] dark:bg-neutral-800/60 dark:shadow-none md:hidden">
+        <ul className="dashboard-panel divide-y divide-card-edge overflow-hidden md:hidden">
           {table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => (
               <li key={row.id} className="min-h-11 px-4 py-3">
@@ -112,7 +112,7 @@ export function DataTable<TData, TValue>({
 
       <div
         className={cn(
-          'overflow-hidden rounded-xl border border-neutral-200/80 bg-white shadow-card dark:border-white/[0.06] dark:bg-neutral-800/60 dark:shadow-none',
+          'dashboard-panel overflow-hidden',
           renderMobileRow && 'hidden md:block'
         )}
       >
@@ -120,13 +120,21 @@ export function DataTable<TData, TValue>({
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
-                  </TableHead>
-                ))}
+                {headerGroup.headers.map((header) => {
+                  const sorted = header.isPlaceholder ? false : header.column.getIsSorted()
+                  return (
+                    <TableHead
+                      key={header.id}
+                      colSpan={header.colSpan}
+                      scope={header.isPlaceholder ? undefined : header.subHeaders.length ? 'colgroup' : 'col'}
+                      aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
+                    >
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(header.column.columnDef.header, header.getContext())}
+                    </TableHead>
+                  )
+                })}
               </TableRow>
             ))}
           </TableHeader>
@@ -143,7 +151,7 @@ export function DataTable<TData, TValue>({
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
+                <TableCell colSpan={table.getVisibleLeafColumns().length} className="h-24 text-center text-muted-foreground">
                   No results.
                 </TableCell>
               </TableRow>
@@ -152,8 +160,8 @@ export function DataTable<TData, TValue>({
         </Table>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] tabular-nums text-neutral-500 dark:text-neutral-400">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] tabular-nums text-muted-foreground">
           {table.getFilteredRowModel().rows.length} total
           {table.getPageCount() > 1
             ? ` · page ${table.getState().pagination.pageIndex + 1} of ${table.getPageCount()}`

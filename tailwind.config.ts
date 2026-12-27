@@ -91,6 +91,15 @@ const config: Config = {
           surface: "hsl(var(--brand-surface))",
           muted: "hsl(var(--brand-muted))",
         },
+        plate: {
+          lilac: '#d6adf2',
+          green: '#61c985',
+          amber: '#e3b866',
+          blue: '#74b9ff',
+          peach: '#ee9a7d',
+          mint: '#8fd4a4',
+          ink: '#141414',
+        },
         popover: {
           DEFAULT: "hsl(var(--popover))",
           foreground: "hsl(var(--popover-foreground))",

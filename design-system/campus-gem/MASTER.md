@@ -20,7 +20,8 @@ Violet accents on paper and graphite. `neutral`, `slate` and `gray` share the sa
 | Logo | `brand-700` solid, "CG" monogram | `brand-600` | `BrandMark` only |
 
 - Dark cards use OpenBot graphite `#212121`, with an 8% white border at rest and 16% white on interactive hover. Light cards retain a white surface.
-- Sidebar icons use the row’s text color. The current destination has a solid card surface and a violet marker.
+- Dashboard headline metrics can opt into the solid OpenBot swatches using `StatCard`’s `plate` prop. Use dark ink on every plate.
+- Sidebar icons use a consistent Lucide outline and the row’s text color. The current destination has a solid card surface and a violet marker.
 - **Status colours are reserved:** emerald = good, amber = needs attention, red = problem.
   Always pair them with an icon or a label.
 - **Every colour class needs a `dark:` pair.** `globals.css` has a fallback for older screens,
@@ -65,6 +66,8 @@ for IDs, codes and phone numbers in lists. Use `.app-page-title`, `.app-section-
 | Person | `PersonAvatar` (stable pastel per person) |
 | Bulk actions | Floating bar at the bottom centre once rows are selected |
 | Long jobs (bulk SMS) | `useBackgroundJobs().start(...)`, never block the page |
+| Data table | `DataTable` for search and pagination, or `Table` for static rows. Use `card-edge` for rules and `accent` for selection. |
+| Inputs and overlays | Shared `Input`, `Textarea`, `Select`, `Dialog`, and `DropdownMenu` use the semantic input, card, popover, and focus tokens. |
 | Search | ⌘K palette (`components/command-palette.tsx`); list pages also get their own search box |
 
 ## Charts

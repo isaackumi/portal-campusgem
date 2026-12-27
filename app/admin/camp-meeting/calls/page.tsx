@@ -583,8 +583,8 @@ function CallsWorkspace() {
         <div className="dashboard-panel mt-4 overflow-hidden" data-tour="calls-list">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-200 text-left dark:border-neutral-700">
+              <thead className="bg-background/70">
+                <tr className="border-b border-card-edge text-left">
                   <th className="w-10 px-4 py-3">
                     <Checkbox
                       aria-label="Select all shown"
@@ -605,14 +605,14 @@ function CallsWorkspace() {
                   <th className="w-10 px-4 py-3"><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 dark:divide-neutral-700/70">
+              <tbody className="divide-y divide-card-edge">
                 {visible.slice(0, limit).map((r) => {
                   const caller = r.assigned_to ? peopleById.get(r.assigned_to) : undefined
                   const isSel = selected.has(r.id)
                   return (
                     <tr
                       key={r.id}
-                      className={cn('transition-colors', isSel ? 'bg-brand-50/60 dark:bg-brand-950/30' : 'hover:bg-neutral-50 dark:hover:bg-neutral-700/30')}
+                      className={cn('transition-colors', isSel ? 'bg-accent' : 'hover:bg-muted/70 dark:hover:bg-white/[0.04]')}
                     >
                       <td className="px-4 py-3">
                         <Checkbox

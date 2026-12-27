@@ -260,7 +260,7 @@ function CrossTabCard({ matrix }: { matrix: CrossTabMatrix }) {
       </CardHeader>
       <CardContent className="overflow-x-auto p-4 sm:p-6">
         <table className="w-full min-w-[420px] border-collapse text-sm">
-          <thead>
+          <thead className="bg-background/70">
             <tr>
               <th className="sticky left-0 bg-white px-2 py-2 text-left app-overline dark:bg-neutral-800">
                 {matrix.rowLabel}
@@ -277,7 +277,7 @@ function CrossTabCard({ matrix }: { matrix: CrossTabMatrix }) {
           </thead>
           <tbody>
             {matrix.rows.map((row) => (
-              <tr key={row} className="border-t border-neutral-100 dark:border-white/[0.06]">
+              <tr key={row} className="border-t border-card-edge">
                 <td className="sticky left-0 bg-white px-2 py-2 font-medium dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">{row}</td>
                 {matrix.columns.map((column) => {
                   const count = lookup.get(`${row}::${column}`) ?? 0
@@ -734,8 +734,8 @@ export function CampAnalyticsDashboard({ report }: { report: CampAnalyticsReport
           </ul>
           <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200/80 dark:border-white/[0.06] text-left text-neutral-500 dark:text-neutral-400">
+            <thead className="bg-background/70">
+              <tr className="border-b border-card-edge text-left text-neutral-500 dark:text-neutral-400">
                 <th className="pb-2 pr-4 font-medium">Year</th>
                 <th className="pb-2 pr-4 font-medium">Total</th>
                 <th className="pb-2 pr-4 font-medium">Growth</th>
@@ -749,7 +749,7 @@ export function CampAnalyticsDashboard({ report }: { report: CampAnalyticsReport
             </thead>
             <tbody>
               {combined.yearComparison.map((row) => (
-                <tr key={row.yearId} className="border-b last:border-0">
+                <tr key={row.yearId} className="border-b border-card-edge last:border-0">
                   <td className="py-3 pr-4 font-semibold text-neutral-900 dark:text-neutral-100">
                     {row.year}
                     {row.theme ? (

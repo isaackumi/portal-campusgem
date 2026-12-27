@@ -207,8 +207,8 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-200/80 text-left dark:border-white/[0.06]">
+                <thead className="bg-background/70">
+                  <tr className="border-b border-card-edge text-left">
                     <th className="app-overline py-2 pr-3 font-medium">Name</th>
                     <th className="app-overline py-2 pr-3 font-medium">Phone</th>
                     <th className="app-overline py-2 pr-3 font-medium">Answer</th>
@@ -218,7 +218,7 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
                 </thead>
                 <tbody>
                   {rows.map((r) => (
-                    <tr key={r.id} className="border-b border-neutral-100 last:border-0 dark:border-white/[0.04]">
+                    <tr key={r.id} className="border-b border-card-edge last:border-0">
                       <td className="py-2 pr-3 font-medium text-neutral-900 dark:text-white">
                         <Link href={`/members/${r.user_id}`} className="hover:underline">
                           {r.name}

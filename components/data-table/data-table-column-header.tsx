@@ -29,15 +29,15 @@ export function DataTableColumnHeader<TData, TValue>({
       type="button"
       onClick={() => (sorted === 'desc' ? column.clearSorting() : column.toggleSorting(sorted === 'asc'))}
       className={cn(
-        'group -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 uppercase tracking-[inherit] transition-colors hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:hover:text-neutral-100',
-        sorted && 'text-neutral-900 dark:text-neutral-100',
+        'group -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 uppercase tracking-[inherit] transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        sorted && 'text-foreground',
         className
       )}
       aria-label={`${title}: sort ${next}`}
     >
       {title}
       <Icon
-        className={cn('h-3 w-3 transition-opacity', sorted ? 'opacity-100' : 'opacity-0 group-hover:opacity-60')}
+        className={cn('h-3 w-3 transition-opacity', sorted ? 'opacity-100' : 'opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100')}
         aria-hidden
       />
     </button>

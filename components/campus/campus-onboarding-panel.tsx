@@ -319,14 +319,14 @@ function RosterImport({ groupId, label, onChanged }: { groupId: string; label: s
           </div>
           <div className="max-h-80 overflow-y-auto rounded-xl border border-neutral-200/80 dark:border-white/10">
             <table className="w-full text-left text-[13px]">
-              <thead className="sticky top-0 bg-neutral-50 dark:bg-neutral-800">
+              <thead className="sticky top-0 bg-muted dark:bg-background">
                 <tr className="text-neutral-500 dark:text-neutral-400">
                   <th scope="col" className="px-3 py-2 font-medium">Line</th>
                   <th scope="col" className="px-3 py-2 font-medium">From the list</th>
                   <th scope="col" className="px-3 py-2 font-medium">Result</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 dark:divide-white/[0.06]">
+              <tbody className="divide-y divide-card-edge">
                 {preview.map((r) => (
                   <tr key={r.line}>
                     <td className="px-3 py-2 tabular-nums text-neutral-500 dark:text-neutral-400">{r.line}</td>
