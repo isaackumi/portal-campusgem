@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
+import { campReportFields, campReportStatus } from './lib/campReportValidators'
 
 /** Aligns with lib/types.ts — single source of truth for domain shapes. */
 
@@ -532,6 +533,18 @@ export default defineSchema({
     .index('by_activity', ['activity_id'])
     .index('by_registration', ['registration_id'])
     .index('by_activity_registration', ['activity_id', 'registration_id']),
+
+  camp_reports: defineTable({
+    camp_year_id: v.id('camp_years'),
+    request_id: v.string(),
+    ...campReportFields,
+    status: campReportStatus,
+    submitted_at: v.number(),
+    resolved_at: v.optional(v.number()),
+  })
+    .index('by_camp_year', ['camp_year_id'])
+    .index('by_camp_year_status', ['camp_year_id', 'status'])
+    .index('by_camp_year_request', ['camp_year_id', 'request_id']),
 
   forms: defineTable({
     title: v.string(),

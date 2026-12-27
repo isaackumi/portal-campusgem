@@ -6,10 +6,25 @@ import {
   type CampAnalyticsReport,
 } from '@/lib/camp/analytics'
 import type { CampRegistration, CampYear } from '@/lib/types'
+import type { CampAnalyticsSession, CampCheckInAnalytics, CampCheckInScope } from '@/lib/camp/check-in-analytics'
 
 function requireConvexEnv(): void {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
     throw new Error('NEXT_PUBLIC_CONVEX_URL is required for camp analytics')
+  }
+}
+
+export async function getCampCheckInAnalytics(scope: CampCheckInScope): Promise<{
+  data: { choices: CampAnalyticsSession[]; report: CampCheckInAnalytics } | null
+  error: string | null
+}> {
+  await guard('camp.manage')
+  try {
+    const { fetchCampCheckInAnalyticsFromConvex } = await import('@/lib/convex/camp-bridge')
+    return { data: await fetchCampCheckInAnalyticsFromConvex(scope), error: null }
+  } catch (error) {
+    console.error('Camp check-in analytics failed', error)
+    return { data: null, error: 'Could not load check-in analytics. Try a shorter date range or refresh.' }
   }
 }
 

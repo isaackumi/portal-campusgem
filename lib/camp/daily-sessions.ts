@@ -79,16 +79,18 @@ export function matchDailySessionPeriod(
   }
 ): CampDailySessionPeriod | null {
   const fromMeta = activity.metadata?.daily_period
+  if (fromMeta === 'custom') return null
   if (
     typeof fromMeta === 'string' &&
     (CAMP_DAILY_SESSION_PERIODS as readonly string[]).includes(fromMeta)
   ) {
     return fromMeta as CampDailySessionPeriod
   }
-  const title = (activity.title || '').toLowerCase()
+  const title = (activity.title || '').trim().toLowerCase()
   for (const period of CAMP_DAILY_SESSION_PERIODS) {
-    if (title.includes(period)) return period
+    if (title === period || title === CAMP_DAILY_SESSION_META[period].title.toLowerCase()) return period
   }
+  if (title && title !== 'session') return null
   const start = (activity.start_time || '').slice(0, 5)
   if (start) {
     for (const period of CAMP_DAILY_SESSION_PERIODS) {

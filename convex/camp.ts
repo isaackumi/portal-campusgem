@@ -490,6 +490,7 @@ export const deleteCampYearWithSecret = mutation({
       activities: v.number(),
       session_attendances: v.number(),
       communications: v.number(),
+      reports: v.number(),
       forms: v.number(),
       form_fields: v.number(),
       form_responses: v.number(),
@@ -521,6 +522,7 @@ export const deleteCampYearWithSecret = mutation({
       activities: 0,
       session_attendances: 0,
       communications: 0,
+      reports: 0,
       forms: 0,
       form_fields: 0,
       form_responses: 0,
@@ -570,6 +572,15 @@ export const deleteCampYearWithSecret = mutation({
     for (const communication of communications) {
       await ctx.db.delete('camp_communications', communication._id)
       counts.communications++
+    }
+
+    const reports = await ctx.db
+      .query('camp_reports')
+      .withIndex('by_camp_year', (q) => q.eq('camp_year_id', yearDoc._id))
+      .collect()
+    for (const report of reports) {
+      await ctx.db.delete(report._id)
+      counts.reports++
     }
 
     const forms = await ctx.db

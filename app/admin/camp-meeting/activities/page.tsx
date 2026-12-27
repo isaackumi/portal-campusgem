@@ -156,7 +156,7 @@ export default function CampActivitiesPage() {
                     description: 'Activity updated successfully',
                 })
             } else {
-                const res = await campService.createActivity(submitData)
+                const res = await campService.createActivity({ ...submitData, metadata: { daily_period: 'custom' } })
                 if (res.error) throw new Error(res.error)
                 toast({
                     title: 'Success',

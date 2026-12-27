@@ -22,6 +22,7 @@ type HorizontalBarProps = {
   height?: number
   barColor?: string
   emptyMessage?: string
+  animate?: boolean
 }
 
 /** Horizontal bar chart for funnel stages and breakdown lists. */
@@ -30,6 +31,7 @@ export function AnalyticsHorizontalBarChart({
   height,
   barColor = CHART_PALETTE[0],
   emptyMessage = 'No data',
+  animate,
 }: HorizontalBarProps) {
   const computedHeight = height ?? Math.max(160, data.length * 44 + 48)
   const max = Math.max(...data.map((d) => d.value), 1)
@@ -57,7 +59,7 @@ export function AnalyticsHorizontalBarChart({
             />
           }
         />
-        <Bar dataKey="value" radius={[0, 6, 6, 0]} maxBarSize={28}>
+        <Bar dataKey="value" radius={[0, 6, 6, 0]} maxBarSize={28} isAnimationActive={animate ?? 'auto'}>
           {data.map((row, i) => (
             <Cell key={row.name} fill={row.fill ?? barColor} />
           ))}
@@ -74,6 +76,7 @@ type VerticalBarProps = {
   valueLabel?: string
   showGrowth?: boolean
   emptyMessage?: string
+  animate?: boolean
 }
 
 export function AnalyticsVerticalBarChart({
@@ -82,6 +85,7 @@ export function AnalyticsVerticalBarChart({
   valueLabel = 'Total',
   showGrowth = false,
   emptyMessage = 'No data',
+  animate,
 }: VerticalBarProps) {
   return (
     <ChartContainer empty={data.length === 0} emptyMessage={emptyMessage} height={height}>
@@ -98,7 +102,7 @@ export function AnalyticsVerticalBarChart({
           }
         />
         <Legend formatter={() => valueLabel} />
-        <Bar dataKey="value" name={valueLabel} radius={[6, 6, 0, 0]} maxBarSize={56}>
+        <Bar dataKey="value" name={valueLabel} radius={[6, 6, 0, 0]} maxBarSize={56} isAnimationActive={animate ?? 'auto'}>
           {data.map((row, i) => (
             <Cell key={row.name} fill={row.fill ?? chartColor(i)} />
           ))}

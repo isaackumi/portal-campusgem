@@ -128,6 +128,13 @@ export const sidebarNavigationSections: SidebarNavSection[] = [
         permission: 'camp.manage',
       },
       {
+        name: 'Reports',
+        href: '/admin/camp-meeting/reports',
+        icon: Inbox,
+        permission: 'camp.manage',
+        description: 'Room issues, lost property and other camp reports',
+      },
+      {
         name: 'Camp years',
         href: '/admin/camp-meeting/years',
         icon: CalendarDays,

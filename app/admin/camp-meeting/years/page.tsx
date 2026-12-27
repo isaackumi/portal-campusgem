@@ -352,7 +352,7 @@ export default function CampYearsPage() {
             const { counts } = result.data
             toast({
                 title: 'Camp year deleted',
-                description: `Removed ${deleteTarget.year}: ${counts.registrations} registrations, ${counts.interactions} interactions, ${counts.activities} activities, ${counts.communications} communications, ${counts.forms} forms.`,
+                description: `Removed ${deleteTarget.year}: ${counts.registrations} registrations, ${counts.interactions} interactions, ${counts.activities} activities, ${counts.communications} communications, ${counts.forms} forms, and ${counts.reports} reports.`,
             })
             setDeleteTarget(null)
             setDeleteConfirmValue('')
@@ -793,9 +793,8 @@ export default function CampYearsPage() {
                         <DialogHeader>
                             <DialogTitle>Delete camp year {deleteTarget?.year}?</DialogTitle>
                             <DialogDescription>
-                                This permanently removes the camp year and all associated data: registrations,
-                                follow-up notes, activities, communications, and any registration forms linked
-                                to this year. This cannot be undone.
+                                Deleting this camp year permanently removes its registrations, follow-up notes,
+                                activities, communications, reports, and linked registration forms.
                             </DialogDescription>
                         </DialogHeader>
                         <div className="space-y-2">

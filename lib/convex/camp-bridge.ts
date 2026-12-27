@@ -2,6 +2,7 @@ import 'server-only'
 
 import { getConvexHttpClient } from '@/lib/convex/http-client'
 import { api } from '@/convex/_generated/api'
+import type { CampCheckInScope } from '@/lib/camp/check-in-analytics'
 import type { Id } from '@/convex/_generated/dataModel'
 import type {
   AppUser,
@@ -376,6 +377,7 @@ export type DeleteCampYearResult = {
     activities: number
     session_attendances: number
     communications: number
+    reports: number
     forms: number
     form_fields: number
     form_responses: number
@@ -900,6 +902,14 @@ export async function fetchCampCheckInAttendanceFromConvex(
       .map((doc) => convexSessionAttendanceDocToCampSessionAttendance(doc))
       .filter((row): row is CampCheckInAttendance['recent'][number] => row != null),
   }
+}
+
+export function fetchCampCheckInAnalyticsFromConvex(scope: CampCheckInScope) {
+  return getConvexHttpClient().query(api.campAttendanceAnalytics.getWithSecret, {
+    ...scope,
+    yearId: scope.yearId as Id<'camp_years'>,
+    secret: requireCampAdminSecret(),
+  })
 }
 
 export function convexCampRoomDocToCampRoom(

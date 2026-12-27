@@ -171,6 +171,7 @@ const ROUTE_PERMISSIONS: Array<{ prefix: string; permission: Permission | Permis
   { prefix: '/admin/camp-meeting/calls', permission: 'camp.calls' },
   { prefix: '/admin/camp-meeting/registrations', permission: 'camp.manage' },
   { prefix: '/admin/camp-meeting/scan', permission: 'camp.manage' },
+  { prefix: '/admin/camp-meeting/reports', permission: 'camp.manage' },
   { prefix: '/admin/camp-meeting/activities', permission: 'camp.manage' },
   { prefix: '/admin/forms', permission: 'forms.manage' },
   { prefix: '/admin/camp-meeting', permission: 'camp.view' },

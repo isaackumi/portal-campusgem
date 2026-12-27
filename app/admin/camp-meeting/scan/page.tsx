@@ -21,6 +21,7 @@ import {
   QrCode as QrCodeIcon,
   Hash,
   AlertTriangle,
+  BarChart3,
   Sunrise,
   Sun,
   Moon,
@@ -98,6 +99,7 @@ export default function CampScannerPage() {
   const canManageCamp = can('camp.manage')
   const [sessionDate, setSessionDate] = useState(todayIsoDate)
   const [periodOverride, setPeriodOverride] = useState<CampDailySessionPeriod | null>(null)
+  const [customActivityId, setCustomActivityId] = useState('')
   const [showMoreTools, setShowMoreTools] = useState(false)
   const [moreTool, setMoreTool] = useState<'code' | 'qr' | 'arrival'>('code')
   const [suggestedPeriod, setSuggestedPeriod] = useState(suggestDailySessionPeriod)
@@ -198,9 +200,12 @@ export default function CampScannerPage() {
     return byPeriod
   }, [activities, sessionDate])
 
-  const selectedActivity = dailySessionsForDate.get(periodOverride ?? suggestedPeriod)
+  const customSessions = useMemo(() => activities.filter((activity) =>
+    activity.date === sessionDate && activity.status !== 'cancelled' && !matchDailySessionPeriod(activity)
+  ), [activities, sessionDate])
+  const customActivity = customSessions.find((activity) => activity.id === customActivityId)
+  const selectedActivity = customActivity ?? dailySessionsForDate.get(periodOverride ?? suggestedPeriod)
     ?? CAMP_DAILY_SESSION_PERIODS.map((period) => dailySessionsForDate.get(period)).find(Boolean)
-    ?? activities.find((activity) => activity.date === sessionDate)
   const selectedActivityId = selectedActivity?.id ?? ''
   const selectedPeriod = selectedActivity ? matchDailySessionPeriod(selectedActivity) : null
   const campYearId = campYear?.id
@@ -257,6 +262,7 @@ export default function CampScannerPage() {
 
   function selectPeriod(period: CampDailySessionPeriod) {
     if (!dailySessionsForDate.has(period)) return
+    setCustomActivityId('')
     setPeriodOverride(period === suggestedPeriod ? null : period)
     if (period !== suggestedPeriod) {
       toast({
@@ -463,23 +469,30 @@ export default function CampScannerPage() {
             </h1>
             <p className="app-page-description">{campYear.year} · {roster.activeCount} registered</p>
           </div>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Refresh sessions and check-ins"
-            className="h-11 w-11 shrink-0"
-            disabled={!offline.online || ensuringSessions}
-            onClick={() => {
-              if (dailySessionsForDate.size < CAMP_DAILY_SESSION_PERIODS.length) {
-                void prepareSessions(campYear.id, sessionDate, true)
-                void refreshAttendance()
-              } else {
-                refreshCheckInData()
-              }
-            }}
-          >
-            <RefreshCw className={cn('h-4 w-4', ensuringSessions && 'animate-spin')} />
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="outline" className="h-11 gap-2" asChild>
+              <Link href="/admin/camp-meeting/scan/analytics">
+                <BarChart3 className="h-4 w-4" aria-hidden /> Analytics
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Refresh sessions and check-ins"
+              className="h-11 w-11"
+              disabled={!offline.online || ensuringSessions}
+              onClick={() => {
+                if (dailySessionsForDate.size < CAMP_DAILY_SESSION_PERIODS.length) {
+                  void prepareSessions(campYear.id, sessionDate, true)
+                  void refreshAttendance()
+                } else {
+                  refreshCheckInData()
+                }
+              }}
+            >
+              <RefreshCw className={cn('h-4 w-4', ensuringSessions && 'animate-spin')} />
+            </Button>
+          </div>
         </div>
 
         {!offline.online || cachedAt != null || offline.pending.length > 0 || offline.failed.length > 0 ? (
@@ -565,6 +578,7 @@ export default function CampScannerPage() {
               value={sessionDate}
               onChange={(e) => {
                 setPeriodOverride(null)
+                setCustomActivityId('')
                 setSessionDate(e.target.value || todayIsoDate())
               }}
               className="h-11 w-[10.5rem] sm:h-10"
@@ -611,6 +625,25 @@ export default function CampScannerPage() {
             })}
           </div>
 
+          {customSessions.length ? (
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label htmlFor="custom-session" className="shrink-0 text-sm font-medium">Custom session</label>
+              <select
+                id="custom-session"
+                className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm sm:h-10"
+                value={customActivity?.id ?? ''}
+                onChange={(event) => setCustomActivityId(event.target.value)}
+              >
+                <option value="">Choose a custom session</option>
+                {customSessions.map((activity) => (
+                  <option key={activity.id} value={activity.id}>
+                    {activity.title}{activity.start_time ? ` · ${activity.start_time.slice(0, 5)}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           {outsideUsualHours ? (
             <div className="mt-3 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -623,7 +656,7 @@ export default function CampScannerPage() {
             <p className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">
               {selectedActivity ? (
                 <>Checking into <strong>{sessionLabel}</strong>.</>
-              ) : ensuringSessions ? 'Preparing sessions…' : 'No sessions for this day.'}
+              ) : ensuringSessions ? 'Preparing sessions…' : customSessions.length ? 'Choose a custom session.' : 'No sessions for this day.'}
             </p>
           )}
         </div>
