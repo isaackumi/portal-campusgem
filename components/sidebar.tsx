@@ -270,7 +270,7 @@ export function Sidebar({ className, collapsed = false }: SidebarProps) {
   return (
     <div
       className={cn(
-        'h-full transition-[width] duration-300 ease-in-out',
+        'h-full border-r border-border motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out',
         collapsed ? 'w-[72px]' : 'w-[248px]',
         className
       )}

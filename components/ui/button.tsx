@@ -5,15 +5,15 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "bg-brand-600 text-white shadow-[0_1px_2px_rgb(15_23_42/0.1),inset_0_1px_0_rgb(255_255_255/0.12)] hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400",
+        default: "bg-primary text-primary-foreground hover:bg-brand-700 dark:hover:bg-brand-200",
         destructive:
           "bg-red-600 text-white hover:bg-red-700",
         outline:
-          "border border-neutral-200 bg-white text-neutral-800 shadow-[0_1px_2px_rgb(15_23_42/0.04)] hover:bg-neutral-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-neutral-100 dark:shadow-none dark:hover:bg-white/[0.07]",
+          "border border-border bg-card text-card-foreground hover:bg-muted dark:hover:bg-neutral-700",
         secondary:
           "border-transparent bg-neutral-100 text-neutral-800 hover:bg-neutral-200/70 dark:bg-white/[0.06] dark:text-neutral-100 dark:hover:bg-white/10",
         ghost: "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.07] dark:hover:text-white",

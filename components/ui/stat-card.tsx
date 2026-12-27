@@ -84,7 +84,7 @@ export function StatCard({
       href={href}
       className={cn(
         cls,
-        'transition-[box-shadow,border-color] hover:border-neutral-300 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:hover:border-white/[0.12]'
+        'transition-colors hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-white/[0.12]'
       )}
     >
       {body}

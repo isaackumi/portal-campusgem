@@ -1,18 +1,17 @@
 import type { Metadata } from 'next'
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google'
+import { JetBrains_Mono, Inter } from 'next/font/google'
 import './globals.css'
 import { Providers } from '@/components/providers'
 import { Toaster } from '@/components/ui/toaster'
 
 /*
  * Type system: one family for the whole interface, one for codes.
- *   sans / display  Plus Jakarta Sans   UI, headings (semibold, tight tracking) and numbers
+ *   sans / display  Inter               UI, headings (semibold, tight tracking) and numbers
  *   mono            JetBrains Mono      membership IDs, check-in codes, shortcuts
  */
-const sans = Plus_Jakarta_Sans({
+const sans = Inter({
   subsets: ['latin'],
   display: 'swap',
-  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-sans',
 })
 
@@ -59,8 +58,8 @@ export const viewport = {
   // Pinch-zoom stays on (accessibility); inputs are 16px on phones so iOS doesn't auto-zoom.
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f1f5f9' },
-    { media: '(prefers-color-scheme: dark)', color: '#020617' },
+    { media: '(prefers-color-scheme: light)', color: '#f6f6f6' },
+    { media: '(prefers-color-scheme: dark)', color: '#101012' },
   ],
 }
 

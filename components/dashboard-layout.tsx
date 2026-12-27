@@ -19,7 +19,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   return (
-    <div className="min-h-screen bg-neutral-100 dark:bg-neutral-950">
+    <div className="min-h-screen bg-background">
       <div
         className={cn(
           'hidden lg:fixed lg:inset-y-0 lg:z-30 lg:flex lg:flex-col',
@@ -33,7 +33,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       <div
         className={cn(
-          'transition-[padding] duration-300 ease-in-out',
+          'motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-out',
           collapsed ? 'lg:pl-[72px]' : 'lg:pl-[248px]'
         )}
       >
@@ -45,9 +45,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         {/* Phones: edge-to-edge content with room for the bottom tab bar. From lg: framed panel. */}
         <main
           data-app-main
-          className="pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-3 lg:pb-3 lg:pl-0"
+          className="pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 lg:pb-3"
         >
-          <div className="app-content-panel min-h-[calc(100dvh-4rem)] min-w-0 px-4 pb-6 pt-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+          <div className="app-content-panel min-h-[calc(100dvh-4rem)] min-w-0 px-4 pb-6 pt-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent sm:px-6 sm:py-6 lg:p-7">
             {children}
           </div>
         </main>

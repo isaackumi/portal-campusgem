@@ -13,7 +13,7 @@ type PageHeaderProps = {
 export function PageHeader({ title, description, eyebrow, actions, className }: PageHeaderProps) {
   return (
     <div className={cn('mb-6', className)}>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           {eyebrow ? (
             <p className="app-overline mb-2">{eyebrow}</p>
@@ -23,7 +23,7 @@ export function PageHeader({ title, description, eyebrow, actions, className }: 
             <p className="app-page-description mt-2 max-w-2xl">{description}</p>
           ) : null}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2" data-tour="page-actions">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center gap-2 lg:justify-end" data-tour="page-actions">{actions}</div> : null}
       </div>
     </div>
   )

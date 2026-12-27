@@ -1,34 +1,34 @@
 import type { Config } from 'tailwindcss'
 import defaultTheme from 'tailwindcss/defaultTheme'
 
-/* Cool slate greys: every grey utility (neutral, slate, gray) resolves here. */
+/* Paper and graphite neutrals shared by neutral, slate and gray. */
 const neutralScale = {
-  50: '#f8fafc',
-  100: '#f1f5f9',
-  200: '#e2e8f0',
-  300: '#cbd5e1',
-  400: '#94a3b8',
-  500: '#64748b',
-  600: '#475569',
-  700: '#334155',
-  800: '#1e293b',
-  900: '#0f172a',
-  950: '#020617',
+  50: '#fafafa',
+  100: '#f6f6f6',
+  200: '#e5e5e7',
+  300: '#d7d8db',
+  400: '#a8aab0',
+  500: '#686b73',
+  600: '#555860',
+  700: '#3a3d43',
+  800: '#212123',
+  900: '#171719',
+  950: '#101012',
 }
 
-/* Brand: deep indigo. */
+/* Campus Gem violet, stepped from a light lilac to deep ink. */
 const brandScale = {
-  50: '#eef2ff',
-  100: '#e0e7ff',
-  200: '#c7d2fe',
-  300: '#a5b4fc',
-  400: '#818cf8',
-  500: '#6366f1',
-  600: '#4f46e5',
-  700: '#4338ca',
-  800: '#3730a3',
-  900: '#312e81',
-  950: '#1e1b4b',
+  50: '#f5f1fc',
+  100: '#ece4fa',
+  200: '#e0cef5',
+  300: '#ccb4ed',
+  400: '#aa89dd',
+  500: '#7056bd',
+  600: '#6047ac',
+  700: '#503a94',
+  800: '#423078',
+  900: '#33265b',
+  950: '#231b3d',
 }
 
 const config: Config = {
@@ -101,9 +101,9 @@ const config: Config = {
         },
       },
       boxShadow: {
-        card: '0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.04)',
-        'card-hover': '0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05)',
-        pop: '0 16px 40px -12px rgb(15 23 42 / 0.25), 0 4px 12px -4px rgb(15 23 42 / 0.1)',
+        card: '0 1px 2px 0 rgb(16 16 18 / 0.04), 0 1px 3px 0 rgb(16 16 18 / 0.04)',
+        'card-hover': '0 4px 12px -2px rgb(16 16 18 / 0.08), 0 2px 4px -2px rgb(16 16 18 / 0.05)',
+        pop: '0 16px 40px -12px rgb(16 16 18 / 0.25), 0 4px 12px -4px rgb(16 16 18 / 0.1)',
       },
       borderRadius: {
         lg: "var(--radius)",

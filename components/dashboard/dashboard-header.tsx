@@ -18,7 +18,7 @@ function greetingFor(date: Date): string {
   return 'Good evening'
 }
 
-/** Page header for the home dashboard: greeting, date, actions, then quick-action tiles. */
+/** Page header for the home dashboard: greeting, date, and quick actions. */
 export function DashboardHeader({
   firstName,
   subtitle,
@@ -34,16 +34,16 @@ export function DashboardHeader({
   const today = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <section className="space-y-4 sm:space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="app-overline">{today}</p>
-          <h1 className="app-page-title mt-2">
+          <h1 className="app-page-title">
             {greetingFor(now)}, {firstName}
           </h1>
+          <p className="app-meta mt-1.5">{today}</p>
           {subtitle ? <p className="app-page-description mt-1.5">{subtitle}</p> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center gap-2 sm:justify-end">{actions}</div> : null}
       </div>
 
       {quickActions.length > 0 ? (
@@ -57,9 +57,9 @@ export function DashboardHeader({
               <Link
                 key={action.href}
                 href={action.href}
-                className="dashboard-panel group relative flex w-[9.25rem] shrink-0 snap-start flex-col items-start gap-2.5 p-3.5 transition-colors md:w-auto md:p-4 hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:hover:border-white/20"
+                className="dashboard-panel group relative flex w-[10.5rem] shrink-0 snap-start items-start gap-2.5 p-3.5 transition-colors md:w-auto md:p-4 hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-white/20"
               >
-                <Icon className="h-[18px] w-[18px] text-neutral-500 group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-200" aria-hidden />
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-200" aria-hidden />
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-neutral-900 dark:text-white">{action.label}</span>
                   <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">{action.hint}</span>

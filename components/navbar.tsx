@@ -86,7 +86,7 @@ export function Navbar() {
               <div className="flex items-center space-x-3">
                 <div className="flex items-center space-x-2">
                   <div className="h-8 w-8 bg-primary rounded-full flex items-center justify-center">
-                    <span className="text-white text-sm font-medium">
+                    <span className="text-primary-foreground text-sm font-medium">
                       {user.full_name.charAt(0).toUpperCase()}
                     </span>
                   </div>
@@ -148,7 +148,7 @@ export function Navbar() {
               {/* User info */}
               <div className="flex items-center space-x-3 pb-4 border-b">
                 <div className="h-10 w-10 bg-primary rounded-full flex items-center justify-center">
-                  <span className="text-white font-medium">
+                  <span className="text-primary-foreground font-medium">
                     {user.full_name.charAt(0).toUpperCase()}
                   </span>
                 </div>

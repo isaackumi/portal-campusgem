@@ -103,20 +103,21 @@ export function WorkspaceSwitcher() {
     <div data-tour="workspace-switcher" className="shrink-0">
       <DropdownMenu onOpenChange={(open) => !open && setQuery('')}>
         <DropdownMenuTrigger
-          className="group inline-flex h-9 items-center gap-2 rounded-lg pl-1 pr-2 text-neutral-800 outline-none transition-colors hover:bg-neutral-200/70 focus-visible:ring-2 focus-visible:ring-brand-500/40 data-[state=open]:bg-neutral-200/70 dark:text-neutral-100 dark:hover:bg-neutral-800 dark:data-[state=open]:bg-neutral-800"
+          className="group inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card pl-1 pr-1.5 text-card-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent sm:gap-2 sm:pr-2"
           aria-label={`Workspace: ${active.label}. Switch workspace`}
+          title={active.label}
         >
           <span className={cn('flex h-7 w-7 items-center justify-center rounded-md', toneOf(active))}>
             <LayoutGrid className="h-4 w-4" aria-hidden />
           </span>
-          <span className="hidden max-w-[11rem] truncate text-sm font-semibold sm:inline">{active.label}</span>
+          <span className="hidden max-w-[4.5rem] truncate text-sm font-semibold min-[390px]:inline min-[520px]:max-w-[7rem] xl:max-w-[11rem]">{active.label}</span>
           <ChevronDown className="h-3.5 w-3.5 text-neutral-400 transition-transform group-data-[state=open]:rotate-180 dark:text-neutral-500" aria-hidden />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent
           align="start"
           sideOffset={8}
-          className="w-[min(26rem,calc(100vw-1.5rem))] rounded-2xl border-neutral-200/80 bg-white p-0 shadow-pop dark:border-white/10 dark:bg-neutral-900"
+          className="w-[min(26rem,calc(100vw-1.5rem))] rounded-xl border-border bg-popover p-0 text-popover-foreground shadow-pop"
         >
           <div className="border-b border-neutral-200/80 px-4 pb-3 pt-3.5 dark:border-white/10">
             <p className="app-overline">Switch workspace</p>

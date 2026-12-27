@@ -5,18 +5,18 @@ This page explains the rules so new screens match the old ones in both themes.
 
 ## Colour
 
-Indigo brand on cool slate. `neutral`, `slate` and `gray` all resolve to the slate scale.
+Violet accents on paper and graphite. `neutral`, `slate` and `gray` share the same neutral scale. Light canvas is `#F6F6F6` and dark canvas is `#101012`.
 
 | Role | Light | Dark | Use |
 |------|-------|------|-----|
 | Canvas (header, sidebar) | `neutral-100` | `neutral-950` | Behind everything |
-| Content panel | `neutral-50/70` | `neutral-900` | `.app-content-panel` |
-| Card | `white` + `shadow-card` | `neutral-800/60`, `border-white/[0.06]` | `.dashboard-panel`, `Card` |
+| Content panel | `neutral-50` | `neutral-900` | `.app-content-panel` |
+| Card | `card` + `shadow-card` | `card`, `border-border` | `.dashboard-panel`, `Card` |
 | Border | `neutral-200/80` | `white/[0.06]`–`white/10` | Cards, inputs, dividers |
 | Ink: primary | `neutral-900` | `white` / `neutral-100` | Titles, values |
 | Ink: secondary | `neutral-600`/`700` | `neutral-300` | Body |
 | Ink: muted | `neutral-500` | `neutral-400` | Meta, labels |
-| Brand action | `brand-600` | `brand-500` (button), `brand-300` (text) | Primary buttons, links |
+| Brand action | `primary` / `primary-foreground` | `primary` / `primary-foreground` | Primary buttons, links |
 | Logo | `brand-700` solid, "CG" monogram | `brand-600` | `BrandMark` only |
 
 - **Status colours are reserved:** emerald = good, amber = needs attention, red = problem.
@@ -25,7 +25,7 @@ Indigo brand on cool slate. `neutral`, `slate` and `gray` all resolve to the sla
   but only when the element has no `dark:` class of the same kind.
 - Tinted chips: `bg-{hue}-50 text-{hue}-700 ring-1 ring-inset ring-{hue}-600/20`, dark
   `bg-{hue}-400/10 text-{hue}-300 ring-{hue}-400/20` (see `Badge`).
-- Categorical chart palette (fixed order, validated on white and slate-800):
+- Categorical chart palette (fixed order):
   `#6366f1 #0d9488 #ea580c #db2777 #0284c7 #65a30d #a855f7 #b45309` in `lib/charts/theme.ts`.
 
 ## Keep it human (no "AI look")
@@ -46,7 +46,7 @@ People here can tell a generated UI at a glance. Avoid:
 
 ## Type
 
-Plus Jakarta Sans for everything (bold page titles, semibold section titles), JetBrains Mono
+Inter for interface text and semibold titles, JetBrains Mono
 for IDs, codes and phone numbers in lists. Use `.app-page-title`, `.app-section-title`,
 `.app-overline`, `.app-stat-label`, `.app-stat-value`, `.app-page-description`; don't invent sizes.
 

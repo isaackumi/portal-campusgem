@@ -30,13 +30,13 @@ export function MobileTabBar({ onOpenMenu }: { onOpenMenu: () => void }) {
     .sort((a, b) => b.href.length - a.href.length)[0]?.href
 
   const item =
-    'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/40'
+    'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
 
   return (
     <nav
-      aria-label="Main"
+      aria-label="Main navigation"
       data-tour="mobile-tabs"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200/80 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-white/85 dark:border-white/[0.08] dark:bg-neutral-950/95 dark:supports-[backdrop-filter]:bg-neutral-950/85 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       <ul className="mx-auto flex max-w-lg">
         {tabs.map((tab) => {
@@ -55,7 +55,7 @@ export function MobileTabBar({ onOpenMenu }: { onOpenMenu: () => void }) {
                 <span
                   className={cn(
                     'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
-                    active && 'bg-brand-50 dark:bg-brand-400/15'
+                    active && 'bg-brand-100 dark:bg-brand-300/15'
                   )}
                 >
                   <Icon className="h-5 w-5" aria-hidden />

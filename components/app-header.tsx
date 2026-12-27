@@ -73,8 +73,8 @@ export function AppHeader({
   const roleLabel = isUserRole(role) ? ROLE_LABELS[role] : 'Member'
 
   return (
-    <header className="sticky top-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-x-3 bg-neutral-100/95 px-3 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-neutral-100/80 dark:bg-neutral-950/90 sm:gap-x-4 sm:px-4 lg:pl-3 lg:pr-4">
-      <Link href="/dashboard" className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 lg:hidden" aria-label="Home">
+    <header className="sticky top-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-x-2 border-b border-border bg-background px-3 pt-[env(safe-area-inset-top)] sm:gap-x-4 sm:px-4">
+      <Link href="/dashboard" className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden" aria-label="Home">
         <BrandMark size="sm" />
       </Link>
 
@@ -82,7 +82,8 @@ export function AppHeader({
         type="button"
         onClick={onToggleSidebar}
         title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        className="hidden h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white lg:inline-flex"
+        aria-expanded={!collapsed}
+        className="hidden h-9 w-9 items-center justify-center rounded-lg text-neutral-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white lg:inline-flex"
       >
         <span className="sr-only">{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
         <PanelLeft className="h-[18px] w-[18px]" aria-hidden />
@@ -90,13 +91,13 @@ export function AppHeader({
 
       <WorkspaceSwitcher />
 
-      <div className="mx-auto min-w-0 max-w-md flex-1">
+      <div className="mx-auto min-w-9 max-w-md flex-1">
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
           aria-haspopup="dialog"
           data-tour="search"
-          className="group flex h-9 w-full items-center gap-2.5 rounded-lg border border-neutral-200 bg-white pl-3 pr-2 text-left text-sm text-neutral-400 transition-colors hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:border-neutral-600"
+          className="group flex h-9 w-full items-center gap-2.5 rounded-lg border border-border bg-card pl-2 pr-2 text-left text-sm text-muted-foreground transition-colors hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-neutral-500 sm:pl-3"
         >
           <Search className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-neutral-600 dark:group-hover:text-neutral-300" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
@@ -111,7 +112,7 @@ export function AppHeader({
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       </div>
 
-      <div className="flex items-center gap-x-2 sm:gap-x-3">
+      <div className="flex shrink-0 items-center gap-x-1 sm:gap-x-3">
         <CampStatusChip />
         <HelpMenu />
         <ThemeToggle />
@@ -119,15 +120,15 @@ export function AppHeader({
 
         <DropdownMenu>
           <DropdownMenuTrigger
-            className="-m-1.5 flex items-center gap-2 rounded-lg p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+            className="-m-1.5 flex items-center gap-2 rounded-lg p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Open user menu"
             data-tour="user-menu"
           >
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
               {user?.full_name?.trim() ? getInitials(user.full_name) : '?'}
             </span>
-            <span className="hidden text-left leading-tight lg:block">
-              <span className="block text-sm font-medium text-neutral-900 dark:text-neutral-100">
+            <span className="hidden min-w-0 max-w-32 text-left leading-tight xl:block">
+              <span className="block truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
                 {user?.full_name || 'Signed in'}
               </span>
               <span className="block text-xs text-neutral-500 dark:text-neutral-400">
