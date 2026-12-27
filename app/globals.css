@@ -20,7 +20,9 @@
     /* Paper canvas, white panels and violet actions. */
     --background: 0.00 0.00% 96.47%;
     --foreground: 240.00 4.17% 9.41%;
-    --card: 0.00 0.00% 100.00%;
+    --card: 0 0% 100%;
+    --card-edge: 240 4% 90.2%;
+    --card-edge-hover: 225 5.26% 85.1%;
     --card-foreground: 240.00 4.17% 9.41%;
     --popover: 0.00 0.00% 100.00%;
     --popover-foreground: 240.00 4.17% 9.41%;
@@ -48,7 +50,9 @@
     /* Graphite canvas and panels with lilac actions. */
     --background: 240.00 5.88% 6.67%;
     --foreground: 0.00 0.00% 96.47%;
-    --card: 240.00 2.94% 13.33%;
+    --card: 0 0% 12.94%;
+    --card-edge: 0 0% 100% / 0.08;
+    --card-edge-hover: 0 0% 100% / 0.16;
     --card-foreground: 0.00 0.00% 96.47%;
     --popover: 240.00 2.94% 13.33%;
     --popover-foreground: 0.00 0.00% 96.47%;
@@ -138,11 +142,11 @@
   }
 
   .dashboard-panel {
-    @apply rounded-lg border border-border bg-card shadow-card dark:shadow-none;
+    @apply rounded-lg border border-card-edge bg-card shadow-card dark:shadow-none;
   }
 
   .dashboard-metric-strip {
-    @apply grid divide-y divide-border border border-border bg-card shadow-card dark:shadow-none sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4;
+    @apply grid divide-y divide-card-edge border border-card-edge bg-card shadow-card dark:shadow-none sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4;
     border-radius: 0.75rem;
     overflow: hidden;
   }
@@ -156,7 +160,7 @@
   }
 
   .app-card {
-    @apply rounded-lg border border-border bg-card shadow-card dark:shadow-none;
+    @apply rounded-lg border border-card-edge bg-card shadow-card dark:shadow-none;
   }
 
   .app-accent-bar {
@@ -200,43 +204,30 @@
   }
 
   .sidebar-panel .sidebar-group-toggle {
-    @apply app-overline mb-0.5 flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left transition-colors hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-neutral-200;
+    @apply app-overline flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-3 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
   }
 
   .sidebar-panel .sidebar-nav-item {
-    @apply relative flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-neutral-600 transition-colors hover:bg-neutral-200/60 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-neutral-400 dark:hover:bg-white/[0.04] dark:hover:text-white;
+    @apply relative flex min-h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-neutral-200/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.06];
   }
 
   .sidebar-panel .sidebar-nav-item[data-active='true'] {
-    @apply bg-brand-100/70 font-semibold text-brand-800 ring-1 ring-inset ring-brand-200 dark:bg-brand-300/10 dark:text-brand-200 dark:ring-brand-300/20;
+    @apply bg-card font-semibold text-card-foreground hover:bg-card hover:text-card-foreground dark:hover:bg-card;
   }
 
   /* Brand marker on the active row, like a bookmark ribbon. */
   .sidebar-panel .sidebar-nav-item[data-active='true']::before {
     content: '';
-    @apply absolute -left-2 bottom-2 top-2 w-[3px] rounded-full bg-brand-600 dark:bg-brand-300;
+    @apply absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary;
   }
 
   .sidebar-panel .sidebar-nav-icon {
-    @apply text-neutral-400 transition-colors group-hover:text-neutral-700 dark:text-neutral-500 dark:group-hover:text-neutral-200;
+    @apply text-current;
   }
 
   .sidebar-panel .sidebar-nav-item[data-active='true'] .sidebar-nav-icon {
-    @apply text-brand-600 dark:text-brand-400;
+    @apply text-brand-600 dark:text-brand-300;
   }
-
-  /* Each section's icons wear its colour (lib/navigation/sidebar.ts › sectionTone), softly at rest
-     and full on hover or when active, so the sidebar reads by area at a glance. */
-  .sidebar-panel .sidebar-nav-item[data-tone] .sidebar-nav-icon { @apply opacity-80 group-hover:opacity-100; }
-  .sidebar-panel .sidebar-nav-item[data-active='true'][data-tone] .sidebar-nav-icon { @apply opacity-100; }
-  .sidebar-panel .sidebar-nav-item[data-tone='brand'] .sidebar-nav-icon { @apply text-brand-600 dark:text-brand-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='teal'] .sidebar-nav-icon { @apply text-teal-600 dark:text-teal-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='emerald'] .sidebar-nav-icon { @apply text-emerald-600 dark:text-emerald-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='amber'] .sidebar-nav-icon { @apply text-amber-600 dark:text-amber-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='rose'] .sidebar-nav-icon { @apply text-rose-600 dark:text-rose-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='sky'] .sidebar-nav-icon { @apply text-sky-600 dark:text-sky-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='lime'] .sidebar-nav-icon { @apply text-lime-700 dark:text-lime-400; }
-  .sidebar-panel .sidebar-nav-item[data-tone='violet'] .sidebar-nav-icon { @apply text-violet-600 dark:text-violet-400; }
 
   .sidebar-panel .sidebar-sign-out {
     @apply text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06] dark:hover:text-white;

@@ -25,11 +25,11 @@ export function DashboardPanel({
 }) {
   return (
     <section className={cn('dashboard-panel flex flex-col', className)}>
-      <header className="flex min-h-[52px] items-center justify-between gap-3 border-b border-neutral-100 px-5 py-3 dark:border-neutral-800">
+      <header className="flex min-h-[52px] items-center justify-between gap-3 border-b border-card-edge px-4 py-3 sm:px-5">
         <h2 className="app-section-title truncate">{title}</h2>
         {action ?? (meta ? <span className="shrink-0 text-[13px] text-neutral-500 dark:text-neutral-400">{meta}</span> : null)}
       </header>
-      <div className={cn('flex-1', flush ? 'p-2 sm:p-3' : 'px-5 py-2')}>{children}</div>
+      <div className={cn('flex-1', flush ? 'p-2 sm:p-3' : 'px-4 py-2 sm:px-5')}>{children}</div>
     </section>
   )
 }
@@ -53,7 +53,7 @@ export function PanelList({ rows, empty }: { rows: PanelRow[]; empty?: ReactNode
     return <p className="py-3 text-sm text-neutral-500 dark:text-neutral-400">{empty}</p>
   }
   return (
-    <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+    <ul className="divide-y divide-card-edge">
       {rows.map((row) => {
         const value = row.tone ? (
           <Badge variant={row.tone} className="min-w-[2rem] justify-center">
@@ -76,7 +76,7 @@ export function PanelList({ rows, empty }: { rows: PanelRow[]; empty?: ReactNode
             {row.href ? (
               <Link
                 href={row.href}
-                className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {value}
               </Link>

@@ -57,7 +57,7 @@ export function DashboardHeader({
               <Link
                 key={action.href}
                 href={action.href}
-                className="dashboard-panel group relative flex w-[10.5rem] shrink-0 snap-start items-start gap-2.5 p-3.5 transition-colors md:w-auto md:p-4 hover:border-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-white/20"
+                className="dashboard-panel group relative flex w-[10.5rem] shrink-0 snap-start items-start gap-2.5 p-3.5 transition-colors md:w-auto md:p-4 hover:border-card-edge-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-200" aria-hidden />
                 <span className="min-w-0">

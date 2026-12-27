@@ -98,6 +98,8 @@ const config: Config = {
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
+          edge: "hsl(var(--card-edge))",
+          "edge-hover": "hsl(var(--card-edge-hover))",
         },
       },
       boxShadow: {

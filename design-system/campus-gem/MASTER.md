@@ -11,7 +11,7 @@ Violet accents on paper and graphite. `neutral`, `slate` and `gray` share the sa
 |------|-------|------|-----|
 | Canvas (header, sidebar) | `neutral-100` | `neutral-950` | Behind everything |
 | Content panel | `neutral-50` | `neutral-900` | `.app-content-panel` |
-| Card | `card` + `shadow-card` | `card`, `border-border` | `.dashboard-panel`, `Card` |
+| Card | `card` + `shadow-card` | `card`, `border-card-edge` | `.dashboard-panel`, `Card` |
 | Border | `neutral-200/80` | `white/[0.06]`–`white/10` | Cards, inputs, dividers |
 | Ink: primary | `neutral-900` | `white` / `neutral-100` | Titles, values |
 | Ink: secondary | `neutral-600`/`700` | `neutral-300` | Body |
@@ -19,6 +19,8 @@ Violet accents on paper and graphite. `neutral`, `slate` and `gray` share the sa
 | Brand action | `primary` / `primary-foreground` | `primary` / `primary-foreground` | Primary buttons, links |
 | Logo | `brand-700` solid, "CG" monogram | `brand-600` | `BrandMark` only |
 
+- Dark cards use OpenBot graphite `#212121`, with an 8% white border at rest and 16% white on interactive hover. Light cards retain a white surface.
+- Sidebar icons use the row’s text color. The current destination has a solid card surface and a violet marker.
 - **Status colours are reserved:** emerald = good, amber = needs attention, red = problem.
   Always pair them with an icon or a label.
 - **Every colour class needs a `dark:` pair.** `globals.css` has a fallback for older screens,

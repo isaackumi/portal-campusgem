@@ -1,12 +1,12 @@
 'use client'
 
-import { Suspense, useState, useEffect, useMemo } from 'react'
+import { Suspense, useState, useEffect, useId, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { BrandMark, BrandTitle } from '@/components/brand-mark'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { activeNavHref, sectionTone, type SidebarNavItem, type SidebarNavSection, type SidebarTone } from '@/lib/navigation/sidebar'
+import { activeNavHref, type SidebarNavItem, type SidebarNavSection } from '@/lib/navigation/sidebar'
 import { navItemTourId, navSectionTourId } from '@/lib/tour/anchors'
 import { useVisibleNav } from '@/lib/navigation/use-visible-nav'
 import { InstallAppNavItem } from '@/components/install-app'
@@ -59,14 +59,11 @@ function NavItem({
   active,
   collapsed,
   onSelect,
-  tone,
 }: {
   item: SidebarNavItem
   active: boolean
   collapsed: boolean
   onSelect: (href: string) => void
-  /** The section's colour, worn by the icon. */
-  tone?: SidebarTone
 }) {
   const Icon = item.icon
   return (
@@ -77,11 +74,11 @@ function NavItem({
         title={collapsed ? item.name : item.description}
         aria-current={active ? 'page' : undefined}
         data-active={active ? 'true' : 'false'}
-        data-tone={tone}
+        aria-label={collapsed ? item.name : undefined}
         data-tour={navItemTourId(item.href)}
         className={cn('sidebar-nav-item group', collapsed && 'justify-center px-0')}
       >
-        <Icon className="sidebar-nav-icon h-4 w-4 shrink-0" />
+        <Icon className="sidebar-nav-icon h-4 w-4 shrink-0" aria-hidden />
         {!collapsed && <span className="truncate">{item.name}</span>}
         {item.badge === 'inbox-unread' ? <InboxUnreadBadge collapsed={collapsed} /> : null}
       </button>
@@ -102,8 +99,15 @@ function NavGroup({
   onToggle: () => void
   children: React.ReactNode
 }) {
-  if (!collapsible) return <ul className="flex flex-col gap-px" data-tour={navSectionTourId(section.title)}>{children}</ul>
-  const id = `nav-group-${section.title.toLowerCase().replace(/\W+/g, '-')}`
+  const id = useId()
+  if (!collapsible) {
+    return (
+      <div data-tour={navSectionTourId(section.title)}>
+        <p className="app-overline flex min-h-8 items-center px-3">{section.title}</p>
+        <ul className="flex flex-col gap-px">{children}</ul>
+      </div>
+    )
+  }
   return (
     <div data-tour={navSectionTourId(section.title)}>
       <button
@@ -115,7 +119,7 @@ function NavGroup({
       >
         <span className="truncate">{section.title}</span>
         <ChevronRightIcon
-          className={cn('h-3.5 w-3.5 shrink-0 transition-transform duration-200', open && 'rotate-90')}
+          className={cn('h-3.5 w-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200', open && 'rotate-90')}
           aria-hidden
         />
       </button>
@@ -166,7 +170,7 @@ function SidebarNavInner({
     onNavigate?.()
   }
 
-  const renderItems = (items: SidebarNavItem[], tone?: SidebarTone) =>
+  const renderItems = (items: SidebarNavItem[]) =>
     items.map((item) => (
       <NavItem
         key={item.href}
@@ -174,7 +178,6 @@ function SidebarNavInner({
         active={item.href === activeHref}
         collapsed={collapsed}
         onSelect={go}
-        tone={tone}
       />
     ))
 
@@ -184,7 +187,7 @@ function SidebarNavInner({
         aria-label="Main"
         data-tour="sidebar"
         className={cn(
-          'sidebar-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4 pt-2',
+          'sidebar-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2',
           'px-3'
         )}
       >
@@ -192,7 +195,7 @@ function SidebarNavInner({
           collapsed ? (
             <div key={section.title} data-tour={navSectionTourId(section.title)}>
               {index > 0 && <div className="mx-2 mb-3 h-px bg-neutral-200 dark:bg-neutral-800" aria-hidden />}
-              <ul className="flex flex-col gap-px">{renderItems(section.items, sectionTone(section))}</ul>
+              <ul className="flex flex-col gap-px">{renderItems(section.items)}</ul>
             </div>
           ) : (
             <NavGroup
@@ -203,7 +206,7 @@ function SidebarNavInner({
               open={groups.isOpen(section.title)}
               onToggle={() => groups.toggle(section.title)}
             >
-              {renderItems(section.items, sectionTone(section))}
+              {renderItems(section.items)}
             </NavGroup>
           )
         )}
