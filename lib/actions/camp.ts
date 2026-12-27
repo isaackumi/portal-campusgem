@@ -453,7 +453,7 @@ export async function patchCampRegistration(
 export async function getCampCommunications(
   campYearId: string
 ): Promise<{ data: CampCommunication[] | null; error: string | null }> {
-  await guard('dashboard.view')
+  await guard('camp.manage')
   requireConvexEnv()
   try {
     const { fetchCampCommunicationsFromConvex } = await import('@/lib/convex/camp-bridge')
@@ -486,111 +486,6 @@ export async function recordCampCommunication(
 }
 
 /** Resend a camp history row (SMS or email) as a new outbound. */
-export async function resendCampCommunicationAction(input: {
-  sender_id: string
-  camp_year_id: string
-  camp_year?: number | null
-  communication: Pick<
-    CampCommunication,
-    | 'id'
-    | 'communication_type'
-    | 'recipient_registration_id'
-    | 'recipient_email'
-    | 'recipient_phone'
-    | 'subject'
-    | 'message_body'
-    | 'status'
-  > & {
-    recipient_name?: string | null
-  }
-}): Promise<{
-  data: { success: boolean; provider?: string; messageId?: string } | null
-  error: string | null
-}> {
-  await guard('sms.send')
-  requireConvexEnv()
-  if (!input.sender_id) return { data: null, error: 'Sender is required' }
-
-  const comm = input.communication
-  const resendable = new Set(['sent', 'delivered', 'failed', 'bounced'])
-  if (!resendable.has(comm.status)) {
-    return { data: null, error: `Cannot resend a message with status "${comm.status}"` }
-  }
-  if (!comm.message_body?.trim()) {
-    return { data: null, error: 'Original message body is empty' }
-  }
-
-  if (comm.communication_type === 'sms') {
-    if (!comm.recipient_phone?.trim()) {
-      return { data: null, error: 'No recipient phone on this message' }
-    }
-    const reg = comm.recipient_registration_id
-      ? {
-          id: comm.recipient_registration_id,
-          full_name: comm.recipient_name,
-          phone: comm.recipient_phone,
-        }
-      : {
-          id: `resend-${comm.id}`,
-          full_name: comm.recipient_name || 'Recipient',
-          phone: comm.recipient_phone,
-        }
-
-    const bulk = await sendCampBulkSmsAction({
-      camp_year_id: input.camp_year_id,
-      sender_id: input.sender_id,
-      message_template: comm.message_body,
-      camp_year: input.camp_year,
-      recipients: [reg],
-      filter_criteria: { resend_of: comm.id, original_status: comm.status },
-    })
-    if (bulk.error || !bulk.data) {
-      return { data: null, error: bulk.error ?? 'Failed to resend SMS' }
-    }
-    if (bulk.data.error_count > 0 && bulk.data.success_count === 0) {
-      return { data: null, error: bulk.data.errors[0] ?? 'Failed to resend SMS' }
-    }
-    return {
-      data: {
-        success: bulk.data.success_count > 0,
-        provider: bulk.data.provider,
-      },
-      error: null,
-    }
-  }
-
-  if (!comm.recipient_email?.trim()) {
-    return { data: null, error: 'No recipient email on this message' }
-  }
-  if (!comm.subject?.trim()) {
-    return { data: null, error: 'Original email has no subject' }
-  }
-
-  const { EmailService } = await import('@/lib/services/email-service')
-  const emailService = new EmailService()
-  const result = await emailService.sendEmail({
-    to: comm.recipient_email,
-    subject: comm.subject,
-    text: comm.message_body,
-    html: `<p>${comm.message_body.replace(/\n/g, '<br>')}</p>`,
-    camp_year_id: input.camp_year_id,
-    sender_id: input.sender_id,
-    recipient_registration_id: comm.recipient_registration_id,
-  })
-
-  if (!result.success) {
-    return { data: null, error: result.error || 'Failed to resend email' }
-  }
-
-  return {
-    data: {
-      success: true,
-      messageId: result.communication?.provider_message_id,
-    },
-    error: null,
-  }
-}
-
 type CampSmsRecipient = {
   id: string
   full_name?: string | null
@@ -608,6 +503,8 @@ type CampSmsRecipient = {
   /** When true, do not link the log row to a camp registration. */
   invite_only?: boolean
   source?: 'member' | 'past_camper' | 'registration'
+  /** Final text from a reviewed campaign or a saved history row. */
+  rendered_message?: string
 }
 
 function personalizeCampSms(
@@ -1070,6 +967,7 @@ export async function sendCampBulkSmsAction(input: {
   force_mock?: boolean
   filter_criteria?: Record<string, unknown>
   registration_link?: string | null
+  respect_opt_outs?: boolean
 }): Promise<{
   data: {
     success_count: number
@@ -1081,9 +979,10 @@ export async function sendCampBulkSmsAction(input: {
   } | null
   error: string | null
 }> {
-  await guard('sms.send')
+  const user = await guard('sms.send')
   requireConvexEnv()
-  if (!input.sender_id) return { data: null, error: 'Sender is required' }
+  const senderId = user?.id ?? input.sender_id
+  if (!senderId) return { data: null, error: 'Sender is required' }
   if (!input.message_template.trim()) return { data: null, error: 'Message is required' }
   if (!input.recipients.length) return { data: null, error: 'Select at least one recipient' }
 
@@ -1126,7 +1025,8 @@ export async function sendCampBulkSmsAction(input: {
     typeof input.filter_criteria?.theme === 'string' ? input.filter_criteria.theme : null
   let venue: string | null =
     typeof input.filter_criteria?.venue === 'string' ? input.filter_criteria.venue : null
-  if (!theme || !venue) {
+  const needsPersonalization = input.recipients.some((recipient) => recipient.rendered_message === undefined)
+  if (needsPersonalization && (!theme || !venue)) {
     try {
       const { fetchCampYearByIdFromConvex } = await import('@/lib/convex/camp-bridge')
       const yearDoc = await fetchCampYearByIdFromConvex(input.camp_year_id)
@@ -1139,14 +1039,14 @@ export async function sendCampBulkSmsAction(input: {
 
   // Bulk sends skip people who replied STOP to an SMS.
   const { loadSmsOptOutSet, isOptedOut, OPTED_OUT_REASON } = await import('@/lib/comms/opt-out')
-  const optedOut = input.recipients.length > 1 ? await loadSmsOptOutSet() : new Set<string>()
+  const optedOut = input.respect_opt_outs || input.recipients.length > 1 ? await loadSmsOptOutSet() : new Set<string>()
 
   // Personal tap-to-confirm links, created the first time someone is texted one.
   let confirmTokens = new Map<string, string>()
-  if (CONFIRM_LINK_PLACEHOLDER.test(input.message_template)) {
+  if (needsPersonalization && CONFIRM_LINK_PLACEHOLDER.test(input.message_template)) {
     const { ensureConfirmTokensInConvex } = await import('@/lib/convex/camp-bridge')
     const ids = input.recipients
-      .filter((r) => !r.invite_only && r.source !== 'member' && r.source !== 'past_camper')
+      .filter((r) => r.rendered_message === undefined && !r.invite_only && r.source !== 'member' && r.source !== 'past_camper')
       .map((r) => r.id)
     if (ids.length) confirmTokens = await ensureConfirmTokensInConvex(ids)
   }
@@ -1178,7 +1078,7 @@ export async function sendCampBulkSmsAction(input: {
     }
 
     const confirmToken = confirmTokens.get(registration.id)
-    const message = personalizeCampSms(input.message_template, registration, input.camp_year, {
+    const message = registration.rendered_message ?? personalizeCampSms(input.message_template, registration, input.camp_year, {
       theme,
       venue,
       registrationLink,
@@ -1194,15 +1094,16 @@ export async function sendCampBulkSmsAction(input: {
       const smsResult = await sendSms(registration.phone, message, {
         dryRun,
         forceMock,
+        reviewedDestination: registration.rendered_message === undefined ? undefined : to,
       })
       lastProvider = smsResult.provider
       await logCampCommunicationInConvex({
         camp_year_id: input.camp_year_id,
         communication_type: 'sms',
-        sender_id: input.sender_id,
+        sender_id: senderId,
         recipient_type: input.batch_id || input.recipients.length > 1 ? 'bulk' : 'individual',
         recipient_registration_id: registration.invite_only ? undefined : registration.id,
-        recipient_phone: smsResult.normalizedPhone ?? to,
+        recipient_phone: registration.rendered_message === undefined ? smsResult.normalizedPhone ?? to : to,
         message_body: message,
         status: smsResult.success ? 'sent' : 'failed',
         provider_message_id: smsResult.messageId,

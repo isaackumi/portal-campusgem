@@ -14,6 +14,7 @@ import type * as attendance from "../attendance.js";
 import type * as authCodes from "../authCodes.js";
 import type * as camp from "../camp.js";
 import type * as campAttendanceAnalytics from "../campAttendanceAnalytics.js";
+import type * as campComms from "../campComms.js";
 import type * as campReports from "../campReports.js";
 import type * as callCenter from "../callCenter.js";
 import type * as campuses from "../campuses.js";
@@ -60,6 +61,7 @@ declare const fullApi: ApiFromModules<{
   authCodes: typeof authCodes;
   camp: typeof camp;
   campAttendanceAnalytics: typeof campAttendanceAnalytics;
+  campComms: typeof campComms;
   campReports: typeof campReports;
   callCenter: typeof callCenter;
   campuses: typeof campuses;

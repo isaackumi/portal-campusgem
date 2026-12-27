@@ -18,6 +18,11 @@ async function currentChanges(): Promise<Map<string, string>> {
   return map
 }
 
+export async function smsNumberLookup(): Promise<(phone: string) => string> {
+  const changes = await currentChanges()
+  return (phone) => preferredSmsNumber(phone, changes)
+}
+
 /** Forget the cached changes (after one is saved), so the next text uses it. */
 export function forgetNumberChanges(): void {
   cache = null

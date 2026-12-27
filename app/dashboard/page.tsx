@@ -95,7 +95,7 @@ const QUICK_ACTIONS: Array<QuickAction & { permission: Permission }> = [
 const SHORTCUTS = [
   { href: '/admin/camp-meeting/follow-up', label: 'Follow-up board' },
   { href: '/admin/camp-meeting/directory', label: 'Camper directory' },
-  { href: '/admin/camp-meeting/communications', label: 'Camp SMS / email' },
+  { href: '/admin/camp-meeting/communications', label: 'Camp SMS' },
   { href: '/admin/birthdays', label: 'Birthday SMS' },
   { href: '/admin/users', label: 'User management' },
   { href: '/admin/admins', label: 'Access & roles' },

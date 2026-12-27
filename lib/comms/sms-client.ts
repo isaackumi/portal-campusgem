@@ -22,6 +22,8 @@ export interface SmsSendOptions {
   dryRun?: boolean
   /** Force mock path even when Hubtel/API is configured. */
   forceMock?: boolean
+  /** Refuse delivery when a number redirect differs from the reviewed destination. */
+  reviewedDestination?: string
 }
 
 export interface SmsSendResult {
@@ -405,6 +407,15 @@ export async function sendSms(
   }
 
   const normalizedPhone = normalizeSmsPhone(phone)
+  if (options.reviewedDestination && normalizedPhone !== options.reviewedDestination) {
+    return {
+      success: false,
+      error: 'The SMS number changed after review. Review the message again.',
+      provider: options.dryRun ? 'dry_run' : resolveSmsProvider(),
+      normalizedPhone,
+      dryRun: Boolean(options.dryRun),
+    }
+  }
   if (!isValidSmsPhone(phone)) {
     return {
       success: false,

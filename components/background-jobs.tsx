@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { CheckCircle2, ChevronDown, Loader2, X, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -51,6 +52,7 @@ type StartOptions<T> = {
 type BackgroundJobsContextValue = {
   start: <T>(options: StartOptions<T>) => string
   isRunning: boolean
+  setTray: (node: HTMLDivElement | null) => void
 }
 
 const BackgroundJobsContext = createContext<BackgroundJobsContextValue | null>(null)
@@ -61,8 +63,14 @@ export function useBackgroundJobs(): BackgroundJobsContextValue {
   return value
 }
 
+export function BackgroundJobsTray() {
+  const { setTray } = useBackgroundJobs()
+  return <div ref={setTray} className="empty:hidden" />
+}
+
 export function BackgroundJobsProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [tray, setTray] = useState<HTMLDivElement | null>(null)
   const cancelled = useRef(new Set<string>())
   const isRunning = jobs.some((job) => job.status === 'running')
 
@@ -132,20 +140,23 @@ export function BackgroundJobsProvider({ children }: { children: ReactNode }) {
 
   const cancel = (id: string) => cancelled.current.add(id)
   const dismiss = (id: string) => setJobs((prev) => prev.filter((job) => job.id !== id))
+  const cards = jobs.length ? (
+    <div
+      className={tray
+        ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3'
+        : 'fixed bottom-4 right-4 z-[60] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2'}
+      aria-live="polite"
+    >
+      {jobs.map((job) => (
+        <JobCard key={job.id} job={job} onCancel={() => cancel(job.id)} onDismiss={() => dismiss(job.id)} />
+      ))}
+    </div>
+  ) : null
 
   return (
-    <BackgroundJobsContext.Provider value={{ start, isRunning }}>
+    <BackgroundJobsContext.Provider value={{ start, isRunning, setTray }}>
       {children}
-      {jobs.length > 0 ? (
-        <div
-          className="fixed bottom-4 right-4 z-[60] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2"
-          aria-live="polite"
-        >
-          {jobs.map((job) => (
-            <JobCard key={job.id} job={job} onCancel={() => cancel(job.id)} onDismiss={() => dismiss(job.id)} />
-          ))}
-        </div>
-      ) : null}
+      {tray ? createPortal(cards, tray) : cards}
     </BackgroundJobsContext.Provider>
   )
 }

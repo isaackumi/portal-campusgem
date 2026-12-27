@@ -418,7 +418,7 @@ export function CommsCenterView() {
               Refresh
             </Button>
             <Button variant="outline" className="flex-1 sm:flex-none" asChild>
-              <Link href="/admin/camp-meeting/communications">Camp bulk tools</Link>
+              <Link href="/admin/camp-meeting/communications">Camp SMS</Link>
             </Button>
           </>
         }
