@@ -729,7 +729,7 @@ export const TOURS: Tour[] = [
         element: 'scan-stats',
         side: 'bottom',
         title: 'Who is here',
-        body: 'How many are at camp, how many are present for this session, and how many are still missing.',
+        body: 'Tap an attendance count to see the names. In Not checked in, you can filter to campers who have checked in at camp.',
       },
       {
         element: 'scan-manual',

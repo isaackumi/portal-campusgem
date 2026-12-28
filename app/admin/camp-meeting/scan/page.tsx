@@ -53,7 +53,7 @@ import { recordCampCheckInOrQueue, useCampOfflineQueue } from '@/components/camp
 import { loadCampDeskSnapshot, saveCampDeskSnapshot, type CampDeskSnapshot } from '@/lib/camp/offline-lookup-cache'
 import { applyCampCheckIns, buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
 import { useSingleFlight } from '@/lib/hooks/use-single-flight'
-import { CampCheckInFollowUp } from '@/components/camp/camp-check-in-follow-up'
+import { CampCheckInRoster } from '@/components/camp/camp-check-in-roster'
 import { CampSessionTimeEditor } from '@/components/camp/camp-session-time-editor'
 import { sortCampActivities } from '@/lib/camp/activity-display'
 
@@ -710,20 +710,13 @@ export default function CampScannerPage() {
             {live ? 'Live · every 5 sec' : !offline.online ? 'Offline' : attendanceQuery.isError || deskQuery.isError ? 'Updates delayed' : 'Connecting…'}
           </Badge>
         </div>
-        <div data-tour="scan-stats" className="grid grid-cols-3 gap-2">
-          <div className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-emerald-700 dark:text-emerald-400">{sessionUnavailable ? '—' : roster.presentCount}</div>
-            <div className="app-stat-label">Present</div>
-          </div>
-          <a href="#missing-this-session" className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-red-700 dark:text-red-400">{sessionUnavailable ? '—' : roster.missing.length}</div>
-            <div className="app-stat-label">Missing this session</div>
-          </a>
-          <a href="#never-checked-in" className="dashboard-panel p-3 text-center">
-            <div className="app-stat-value text-amber-700 dark:text-amber-300">{attendanceUnavailable ? '—' : roster.never.length}</div>
-            <div className="app-stat-label">Never checked in</div>
-          </a>
-        </div>
+        <CampCheckInRoster
+          roster={roster}
+          year={campYear}
+          session={selectedActivity}
+          sessionLabel={sessionLabel}
+          attendanceUnavailable={attendanceUnavailable}
+        />
 
         {selectedActivity ? (
           <div data-tour="scan-manual">
@@ -870,26 +863,6 @@ export default function CampScannerPage() {
             ) : null}
           </div>
         ) : null}
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <CampCheckInFollowUp
-            key={selectedActivityId}
-            id="missing-this-session"
-            title="Not checked in this session"
-            description={selectedActivity ? `${sessionLabel} · ${sessionDate}` : 'Selected session'}
-            unavailable={sessionUnavailable}
-            empty={roster.activeCount ? 'Everyone registered is present.' : 'No active registrations.'}
-            registrations={roster.missing}
-          />
-          <CampCheckInFollowUp
-            id="never-checked-in"
-            title="Never checked in to a session"
-            description={`All sessions in ${campYear.year}`}
-            unavailable={attendanceUnavailable}
-            empty={roster.activeCount ? 'Everyone registered has attended a session.' : 'No active registrations.'}
-            registrations={roster.never}
-          />
-        </div>
 
         <Card>
           <CardHeader className="pb-2">

@@ -24,14 +24,29 @@ export function buildCampCheckInRoster(
     .filter((registration) => registration.status !== 'cancelled')
     .sort((a, b) => campRegistrationDisplayName(a).localeCompare(campRegistrationDisplayName(b)))
 
-  const missing = active.filter((registration) => !sessionCheckedInIds.has(registration.id))
+  const present: CampRegistration[] = []
+  const missing: CampRegistration[] = []
+  const missingCheckedInAtCamp: CampRegistration[] = []
+  const never: CampRegistration[] = []
+  for (const registration of active) {
+    const attended = attendedIds.has(registration.id)
+    if (sessionCheckedInIds.has(registration.id)) {
+      present.push(registration)
+    } else {
+      missing.push(registration)
+      if (attended || registration.status === 'checked_in') missingCheckedInAtCamp.push(registration)
+    }
+    if (!attended) never.push(registration)
+  }
+
   return {
     activeCount: active.length,
-    presentCount: active.length - missing.length,
+    present,
     sessionCheckedInIds,
     queuedIds,
     missing,
-    never: active.filter((registration) => !attendedIds.has(registration.id)),
+    missingCheckedInAtCamp,
+    never,
   }
 }
 

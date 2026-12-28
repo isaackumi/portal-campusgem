@@ -32,7 +32,7 @@ function queued(
 }
 
 describe('camp check-in follow-up', () => {
-  it('keeps earlier attendees off the never list and counts arrival-only campers as never attended', () => {
+  it('lists checked-in campers and separates camp arrivals from session attendance', () => {
     const roster = buildCampCheckInRoster(
       [
         registration('present', 'checked_in'),
@@ -41,11 +41,16 @@ describe('camp check-in follow-up', () => {
         registration('new'),
         registration('cancelled', 'cancelled'),
       ],
-      snapshot, [], 'current-year', 'current-session', new Set()
+      {
+        ...snapshot,
+        session_registration_ids: [...snapshot.session_registration_ids, 'cancelled'],
+        attended_registration_ids: [...snapshot.attended_registration_ids, 'cancelled'],
+      }, [], 'current-year', 'current-session', new Set()
     )
 
-    expect(roster.presentCount).toBe(1)
+    expect(roster.present.map((row) => row.id)).toEqual(['present'])
     expect(roster.missing.map((row) => row.id)).toEqual(['arrival-only', 'new', 'prior'])
+    expect(roster.missingCheckedInAtCamp.map((row) => row.id)).toEqual(['arrival-only', 'prior'])
     expect(roster.never.map((row) => row.id)).toEqual(['arrival-only', 'new'])
   })
 
@@ -62,8 +67,9 @@ describe('camp check-in follow-up', () => {
       'current-year', 'current-session', new Set()
     )
 
-    expect(roster.presentCount).toBe(1)
+    expect(roster.present.map((row) => row.id)).toEqual(['queued'])
     expect(roster.missing.map((row) => row.id)).toEqual(['failed', 'old-year', 'other-session'])
+    expect(roster.missingCheckedInAtCamp.map((row) => row.id)).toEqual(['other-session'])
     expect(roster.never.map((row) => row.id)).toEqual(['failed', 'old-year'])
   })
 
