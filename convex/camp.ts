@@ -1,4 +1,4 @@
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { callOutcomeError, checkInError, isSettledConfirmation, registrationStatusChangeError, type RegistrationStatus } from './lib/states/campRegistration'
 import { query, mutation, type MutationCtx } from './_generated/server'
 import { requireAuth } from './lib/access'
@@ -882,7 +882,7 @@ export const patchCampRegistrationWithSecret = mutation({
     // `null` means "clear this field": Convex removes fields patched to undefined.
     const next: Record<string, unknown> = {}
     for (const [key, value] of Object.entries((patch ?? {}) as Record<string, unknown>)) {
-      if (key === '_id' || key === '_creationTime') continue
+      if (key === '_id' || key === '_creationTime' || key === 'arrived_from_session') continue
       next[key] = value === null ? undefined : value
     }
     if (typeof next.status === 'string' || 'room_id' in next || 'camp_year_id' in next) {
@@ -892,6 +892,7 @@ export const patchCampRegistrationWithSecret = mutation({
       if (typeof next.status === 'string') {
         const refused = registrationStatusChangeError(current.status, next.status as RegistrationStatus)
         if (refused) throw new Error(refused)
+        next.arrived_from_session = undefined
       }
     }
     await ctx.db.patch(id, { ...next, updated_at: Date.now() })
@@ -1265,6 +1266,7 @@ export const getCampCheckInAttendanceWithSecret = query({
   args: { secret: v.string(), camp_year_id: v.string(), activity_id: v.optional(v.string()) },
   returns: v.object({
     session_registration_ids: v.array(v.string()),
+    session_attendance_ids: v.record(v.string(), v.id('camp_session_attendances')),
     attended_registration_ids: v.array(v.string()),
     recent: v.array(v.any()),
   }),
@@ -1277,6 +1279,7 @@ export const getCampCheckInAttendanceWithSecret = query({
     const session = attendances.filter((row) => row.activity_id === activity_id)
     return {
       session_registration_ids: Array.from(new Set(session.map((row) => row.registration_id))),
+      session_attendance_ids: Object.fromEntries(session.map((row) => [row.registration_id, row._id])),
       attended_registration_ids: Array.from(new Set(attendances.map((row) => row.registration_id))),
       recent: session.sort((a, b) => b.checked_in_at - a.checked_in_at).slice(0, 12),
     }
@@ -1335,6 +1338,17 @@ export const recordCampSessionCheckInWithSecret = mutation({
       args.checked_in_at != null && Number.isFinite(args.checked_in_at)
         ? Math.min(now, Math.max(args.checked_in_at, now - 7 * 24 * 60 * 60 * 1000))
         : now
+    if (args.checked_in_at != null) {
+      const correction = await ctx.db.query('camp_interactions')
+        .withIndex('by_registration_session', (q) =>
+          q.eq('registration_id', String(args.registration_id)).eq('session_id', args.activity_id)
+        )
+        .order('desc')
+        .first()
+      if (correction?.reversed_attendance_id && tappedAt <= correction.updated_at) {
+        throw new ConvexError('This check-in was undone. Record a new check-in if the camper is present.')
+      }
+    }
     const attendanceId = await ctx.db.insert('camp_session_attendances', {
       camp_year_id: reg.camp_year_id,
       activity_id: args.activity_id,
@@ -1345,7 +1359,7 @@ export const recordCampSessionCheckInWithSecret = mutation({
     })
 
     if (reg.status === 'registered') {
-      await ctx.db.patch(args.registration_id, { status: 'checked_in', updated_at: now })
+      await ctx.db.patch(args.registration_id, { status: 'checked_in', arrived_from_session: true, updated_at: now })
     }
 
     const sessionLabel = activity.title?.trim() || 'Camp session'
@@ -1364,6 +1378,89 @@ export const recordCampSessionCheckInWithSecret = mutation({
       attendance,
       registration,
       activity,
+    }
+  },
+})
+
+export const undoCampCheckInWithSecret = mutation({
+  args: {
+    secret: v.string(),
+    camp_year_id: v.string(),
+    registration_id: v.id('camp_registrations'),
+    performed_by: v.string(),
+    check_in: v.union(
+      v.object({ kind: v.literal('arrival'), updated_at: v.number() }),
+      v.object({
+        kind: v.literal('session'),
+        activity_id: v.id('camp_activities'),
+        attendance_id: v.id('camp_session_attendances'),
+      })
+    ),
+  },
+  handler: async (ctx, { secret, camp_year_id, registration_id, performed_by, check_in }) => {
+    assertServerSecret(secret)
+    const registration = await ctx.db.get(registration_id)
+    if (!registration || registration.camp_year_id !== camp_year_id) {
+      throw new ConvexError('Camper registration not found for this camp year.')
+    }
+
+    let notes: string | undefined
+    if (check_in.kind === 'session') {
+      const activity = await ctx.db.get(check_in.activity_id)
+      if (!activity || activity.camp_year_id !== camp_year_id) throw new ConvexError('Session not found for this camp year.')
+
+      const records = await ctx.db.query('camp_session_attendances')
+        .withIndex('by_activity_registration', (q) =>
+          q.eq('activity_id', check_in.activity_id).eq('registration_id', registration_id)
+        )
+        .filter((q) => q.eq(q.field('camp_year_id'), camp_year_id))
+        .order('desc')
+        .collect()
+      if (records.length && records[0]._id !== check_in.attendance_id) {
+        throw new ConvexError('This session check-in changed. Close this confirmation and try again.')
+      }
+      if (records.length) {
+        for (const record of records) await ctx.db.delete(record._id)
+        notes = `Undid session check-in: ${activity.title?.trim() || 'Camp session'}`
+      }
+    }
+
+    const otherAttendance = await ctx.db.query('camp_session_attendances')
+      .withIndex('by_registration', (q) => q.eq('registration_id', registration_id))
+      .filter((q) => q.eq(q.field('camp_year_id'), camp_year_id))
+      .first()
+
+    if (check_in.kind === 'arrival') {
+      if (otherAttendance) throw new ConvexError('This camper has session attendance. Correct the session check-in first.')
+      if (registration.status === 'checked_in') {
+        if (registration.updated_at !== check_in.updated_at) throw new ConvexError('This arrival record changed. Close this confirmation and try again.')
+        notes = 'Undid camp arrival'
+      }
+    }
+
+    if (!notes) return { changed: false, registration, has_session_attendance: Boolean(otherAttendance) }
+
+    const now = Date.now()
+    const clearArrival = !otherAttendance && registration.status === 'checked_in' &&
+      (check_in.kind === 'arrival' || registration.arrived_from_session)
+    if (clearArrival) {
+      const refused = registrationStatusChangeError(registration.status, 'registered')
+      if (refused) throw new Error(refused)
+      await ctx.db.patch(registration_id, { status: 'registered', arrived_from_session: undefined, updated_at: now })
+    }
+    await ctx.db.insert('camp_interactions', {
+      registration_id,
+      performed_by,
+      interaction_type: 'status_change',
+      notes,
+      session_id: check_in.kind === 'session' ? check_in.activity_id : undefined,
+      reversed_attendance_id: check_in.kind === 'session' ? check_in.attendance_id : undefined,
+      updated_at: now,
+    })
+    return {
+      changed: true,
+      registration: clearArrival ? (await ctx.db.get(registration_id))! : registration,
+      has_session_attendance: Boolean(otherAttendance),
     }
   },
 })

@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { ConvexError } from 'convex/values'
 import { guard, optionalSessionUser } from '@/lib/auth/action-guard'
 import {
   CAMP_OFFLINE_SYNC_BATCH,
@@ -47,7 +48,9 @@ export async function syncOfflineCampCheckInsAction(
       })
       results.push({ client_uuid, ok: true, already_checked_in: res.already_checked_in })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Check-in failed'
+      const message = error instanceof ConvexError && typeof error.data === 'string'
+        ? error.data
+        : error instanceof Error ? error.message : 'Check-in failed'
       results.push({
         client_uuid,
         ok: false,

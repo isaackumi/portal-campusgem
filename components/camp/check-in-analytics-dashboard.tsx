@@ -1,10 +1,12 @@
 'use client'
 
-import { memo, useDeferredValue, useMemo, useState, type ReactNode } from 'react'
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts'
 import { Download, RefreshCw } from 'lucide-react'
 import { CampAdminPageHeader } from '@/components/camp/camp-admin-page-header'
+import { CampCheckInAnalyticsPeople } from '@/components/camp/check-in-analytics-people'
+import { CheckInAnalyticsPagination } from '@/components/camp/check-in-analytics-pagination'
 import { ChartContainer } from '@/components/charts/chart-container'
 import { AnalyticsChartTooltip } from '@/components/charts/chart-tooltip'
 import { AnalyticsHorizontalBarChart, AnalyticsVerticalBarChart } from '@/components/charts/analytics-charts'
@@ -20,6 +22,7 @@ import {
   CAMP_CHECK_IN_PERIOD_LABELS,
   CAMP_CHECK_IN_PERIODS,
   campAttendancePercent,
+  type CampAnalyticsCamperFilter,
   type CampCheckInAnalytics,
   type CampCheckInPeriod,
   type CampCheckInScope,
@@ -34,6 +37,7 @@ const count = new Intl.NumberFormat('en-GH')
 const day = new Intl.DateTimeFormat('en-GH', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const clock = new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' })
 const SESSIONS_PER_PAGE = 40
+const DAYS_PER_PAGE = 10
 const periodColor: Record<CampCheckInPeriod, string> = {
   dawn: chartColor(4),
   morning: chartColor(0),
@@ -86,15 +90,38 @@ function CheckInTrend({
 }
 
 function SessionTable({
-  sessions, onSelect,
-}: { sessions: CampCheckInAnalytics['sessions']; onSelect: (id: string) => void }) {
+  sessions, onSelect, onOpenCampers,
+}: {
+  sessions: CampCheckInAnalytics['sessions']
+  onSelect: (id: string) => void
+  onOpenCampers: (id: string, filter: CampAnalyticsCamperFilter) => void
+}) {
   const [page, setPage] = useState(0)
+  const [sort, setSort] = useState('date')
+  const ranked = useMemo(() => {
+    if (sort === 'rate') return [...sessions].sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101))
+    if (sort === 'missing') return [...sessions].sort((a, b) => (b.missing ?? -1) - (a.missing ?? -1))
+    return sessions
+  }, [sessions, sort])
   const lastPage = Math.max(0, Math.ceil(sessions.length / SESSIONS_PER_PAGE) - 1)
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * SESSIONS_PER_PAGE
   const end = Math.min(start + SESSIONS_PER_PAGE, sessions.length)
   return (
-    <AnalyticsPanel title="Session attendance" description="First and repeat refer to check-ins within the selected dates and session types.">
+    <AnalyticsPanel title="Session attendance" description="Select a session or open its headcounts to see who checked in and who is missing.">
+      {sessions.length > 1 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Label htmlFor="analytics-session-sort">Sort sessions</Label>
+          <select id="analytics-session-sort" value={sort} className={cn(selectClassName, 'w-auto')} onChange={(event) => {
+            setSort(event.target.value)
+            setPage(0)
+          }}>
+            <option value="date">Camp day and time</option>
+            <option value="rate">Lowest attendance rate</option>
+            <option value="missing">Most missing campers</option>
+          </select>
+        </div>
+      ) : null}
       {sessions.length ? (
         <Table>
           <TableHeader>
@@ -109,17 +136,33 @@ function SessionTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sessions.slice(start, end).map((session) => (
+            {ranked.slice(start, end).map((session) => (
               <TableRow key={session.id}>
                 <TableCell>
-                  <button type="button" className="text-left font-semibold hover:underline" onClick={() => onSelect(session.id)}>
+                  <button type="button" className="text-left font-semibold text-primary underline-offset-4 hover:underline" onClick={() => onSelect(session.id)}>
                     {session.title}
                   </button>
                   <p className="whitespace-nowrap text-xs text-muted-foreground">{CAMP_CHECK_IN_PERIOD_LABELS[session.period]}</p>
                 </TableCell>
                 <TableCell className="whitespace-nowrap">{dateLabel(session.date)}{session.startTime && ` · ${session.startTime.slice(0, 5)}`}</TableCell>
-                <TableCell className="text-right tabular-nums">{count.format(session.present)}</TableCell>
-                <TableCell className="text-right tabular-nums">{session.missing == null ? '—' : count.format(session.missing)}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <button
+                    type="button"
+                    aria-label={`View ${session.present} checked-in campers for ${session.title}`}
+                    onClick={() => onOpenCampers(session.id, 'present')}
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                  >{count.format(session.present)}</button>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {session.missing == null ? '—' : (
+                    <button
+                      type="button"
+                      aria-label={`View ${session.missing} missing campers for ${session.title}`}
+                      onClick={() => onOpenCampers(session.id, 'no-check-in')}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >{count.format(session.missing)}</button>
+                  )}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{percent(session.rate)}</TableCell>
                 <TableCell className="text-right tabular-nums">{count.format(session.first)}</TableCell>
                 <TableCell className="text-right tabular-nums">{count.format(session.repeat)}</TableCell>
@@ -128,30 +171,53 @@ function SessionTable({
           </TableBody>
         </Table>
       ) : <p className="py-2 text-sm text-muted-foreground">No sessions match these filters.</p>}
-      {lastPage > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
-            {count.format(start + 1)}–{count.format(end)} of {count.format(sessions.length)} sessions
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" className="min-h-10" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-              Previous
-            </Button>
-            <Button type="button" variant="outline" size="sm" className="min-h-10" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
-              Next
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      <CheckInAnalyticsPagination page={currentPage} pageSize={SESSIONS_PER_PAGE} total={sessions.length} unit="sessions" onPageChange={setPage} />
     </AnalyticsPanel>
   )
 }
 
-const CheckInReportView = memo(function CheckInReportView({ year, report, scope, onSelect }: {
+function DayAttendance({ days, onOpenDay }: { days: CampCheckInAnalytics['days']; onOpenDay: (day: string) => void }) {
+  const [page, setPage] = useState(0)
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(days.length / DAYS_PER_PAGE) - 1))
+  const start = currentPage * DAYS_PER_PAGE
+  return (
+    <AnalyticsPanel title="Daily attendance" description="Select a date to see its sessions. Each camper counts once in the Campers column.">
+      {days.length ? (
+        <Table aria-label="Daily attendance">
+          <TableHeader><TableRow>
+            <TableHead scope="col">Camp day</TableHead>
+            <TableHead scope="col" className="whitespace-nowrap text-right">Sessions recorded</TableHead>
+            <TableHead scope="col" className="text-right">Campers</TableHead>
+            <TableHead scope="col" className="whitespace-nowrap text-right">Check-ins</TableHead>
+            <TableHead scope="col" className="whitespace-nowrap text-right">Avg. rate</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {days.slice(start, start + DAYS_PER_PAGE).map((row) => (
+              <TableRow key={row.date}>
+                <TableCell className="whitespace-nowrap">
+                  {row.date ? <button type="button" className="text-left font-semibold text-primary underline-offset-4 hover:underline" onClick={() => onOpenDay(row.date)}>{dateLabel(row.date)}</button> : 'Undated'}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{row.recorded} / {row.sessions}</TableCell>
+                <TableCell className="text-right tabular-nums">{count.format(row.campers)}</TableCell>
+                <TableCell className="text-right tabular-nums">{count.format(row.checkIns)}</TableCell>
+                <TableCell className="text-right tabular-nums">{percent(row.rate)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : <p className="py-2 text-sm text-muted-foreground">No sessions match these dates.</p>}
+      <CheckInAnalyticsPagination page={currentPage} pageSize={DAYS_PER_PAGE} total={days.length} unit="days" onPageChange={setPage} />
+    </AnalyticsPanel>
+  )
+}
+
+const CheckInReportView = memo(function CheckInReportView({ year, report, scope, onSelect, onOpenCampers, onOpenDay }: {
   year: number
   report: CampCheckInAnalytics
   scope: CampCheckInScope
   onSelect: (id: string) => void
+  onOpenCampers: (id: string, filter: CampAnalyticsCamperFilter) => void
+  onOpenDay: (day: string) => void
 }) {
   const visiblePeriods = scope.period ? [scope.period] : CAMP_CHECK_IN_PERIODS
   const peak = report.sessions.reduce<CampCheckInAnalytics['sessions'][number] | null>((largest, row) =>
@@ -192,7 +258,8 @@ const CheckInReportView = memo(function CheckInReportView({ year, report, scope,
         </AnalyticsPanel>
       </div>
 
-      <SessionTable key={JSON.stringify(scope)} sessions={report.sessions} onSelect={onSelect} />
+      <DayAttendance key={`days:${JSON.stringify(scope)}`} days={report.days} onOpenDay={onOpenDay} />
+      <SessionTable key={`sessions:${JSON.stringify(scope)}`} sessions={report.sessions} onSelect={onSelect} onOpenCampers={onOpenCampers} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <AnalyticsPanel title="Attendance frequency" description="How many sessions each registered camper checked in to.">
@@ -234,7 +301,7 @@ const CheckInReportView = memo(function CheckInReportView({ year, report, scope,
           </Table>
         </AnalyticsPanel>
       </div>
-      <p className="text-xs text-muted-foreground">Rates use active registrations. Sessions awaiting attendance records show dashes for missing campers and attendance rate.</p>
+      <p className="text-xs text-muted-foreground">Rates use active registrations and recorded sessions. First and repeat check-ins are counted within the selected dates and sessions.</p>
     </>
   )
 })
@@ -245,13 +312,16 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [sessionId, setSessionId] = useState('')
+  const [view, setView] = useState<'overview' | 'campers'>('overview')
+  const [camperFilter, setCamperFilter] = useState<CampAnalyticsCamperFilter>('all')
+  const reportViews = useRef<HTMLDivElement>(null)
   const year = years.find((item) => item.id === yearId)
   const invalidDates = Boolean(from && to && from > to)
   const scope: CampCheckInScope = { yearId, from: from || undefined, to: to || undefined, period: period || undefined, sessionId: sessionId || undefined }
   const query = useQuery({
-    queryKey: ['camp-check-in-analytics', scope],
+    queryKey: ['camp-check-in-analytics', scope, view],
     queryFn: async () => {
-      const response = await getCampCheckInAnalytics(scope)
+      const response = await getCampCheckInAnalytics(scope, view === 'campers')
       if (!response.data) throw new Error(response.error ?? 'Could not load check-in analytics')
       return { ...response.data, scope }
     },
@@ -265,9 +335,30 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
   const deferredData = useDeferredValue(query.data)
   const displayed = !invalidDates && deferredData?.scope.yearId === yearId ? deferredData : undefined
   const updating = Boolean(displayed && (query.isPlaceholderData || displayed !== query.data))
+  const loadingPeople = view === 'campers' && !displayed?.report.people
   const sessionOptions = useMemo(() => (query.data?.choices ?? []).map((choice) => (
     <option key={choice.id} value={choice.id}>{dateLabel(choice.date)} · {choice.title}</option>
   )), [query.data?.choices])
+
+  const openCampers = useCallback((id: string, filter: CampAnalyticsCamperFilter) => {
+    setSessionId(id)
+    setCamperFilter(filter)
+    setView('campers')
+    reportViews.current?.focus()
+  }, [])
+
+  const openDay = useCallback((date: string) => {
+    setFrom(date)
+    setTo(date)
+    setSessionId('')
+  }, [])
+
+  function clearScope() {
+    setFrom('')
+    setTo('')
+    setPeriod('')
+    setSessionId('')
+  }
 
   function exportSessions() {
     if (!displayed || !year || updating) return
@@ -306,6 +397,7 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
                   setFrom('')
                   setTo('')
                   setSessionId('')
+                  setCamperFilter('all')
                 }}>
                   {years.map((item) => <option key={item.id} value={item.id}>{item.year}{item.is_active ? ' (active)' : ''}</option>)}
                 </select>
@@ -349,7 +441,7 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
             </div>
             {invalidDates ? <p role="alert" className="text-sm text-destructive">The end date must be on or after the start date.</p> : (
               <p role="status" className="text-xs text-muted-foreground">
-                {updating ? 'Updating report… Showing previous results.' : (
+                {loadingPeople && !query.isError ? 'Loading camper attendance…' : updating ? 'Updating report… Showing previous results.' : (
                   <>
                     {from || to ? 'Selected dates' : `All dates in Camp ${year.year}`}
                     {displayed ? ` · Updated ${clock.format(query.dataUpdatedAt)}` : ''}
@@ -359,11 +451,40 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
             )}
           </section>
 
+          <div ref={reportViews} role="group" aria-label="Report views" tabIndex={-1} className="flex scroll-mt-4 flex-wrap gap-2 focus:outline-none">
+            <Button type="button" variant={view === 'overview' ? 'default' : 'outline'} className="h-11" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>Overview</Button>
+            <Button type="button" variant={view === 'campers' ? 'default' : 'outline'} className="h-11" aria-pressed={view === 'campers'} onClick={() => setView('campers')}>Campers</Button>
+            {from || to || period || sessionId ? <Button type="button" variant="ghost" className="ml-auto h-11" onClick={clearScope}>Clear filters</Button> : null}
+          </div>
+
           {query.isError ? <p role="alert" className="dashboard-panel p-4 text-sm text-destructive">{query.error.message}</p> : null}
-          {!displayed && !query.isError && !invalidDates ? <div className="flex justify-center py-10"><LoadingSpinner /></div> : null}
-          {displayed ? (
+          {(!displayed || loadingPeople) && !query.isError && !invalidDates ? (
+            <div className="flex justify-center py-10"><LoadingSpinner /></div>
+          ) : null}
+          {displayed && (view === 'overview' || displayed.report.people) ? (
             <fieldset aria-label="Check-in report" aria-busy={updating} disabled={updating} className="min-w-0 space-y-4">
-              <CheckInReportView year={year.year} report={displayed.report} scope={displayed.scope} onSelect={setSessionId} />
+              {view === 'overview' ? (
+                <CheckInReportView
+                  year={year.year}
+                  report={displayed.report}
+                  scope={displayed.scope}
+                  onSelect={setSessionId}
+                  onOpenCampers={openCampers}
+                  onOpenDay={openDay}
+                />
+              ) : (
+                <CampCheckInAnalyticsPeople
+                  key={year.id}
+                  year={year}
+                  report={displayed.report}
+                  scope={displayed.scope}
+                  filter={camperFilter}
+                  onFilter={setCamperFilter}
+                  onOpenSession={openCampers}
+                  onClearScope={clearScope}
+                  updating={updating}
+                />
+              )}
             </fieldset>
           ) : null}
         </div>

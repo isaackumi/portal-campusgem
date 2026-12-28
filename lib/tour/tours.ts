@@ -729,7 +729,7 @@ export const TOURS: Tour[] = [
         element: 'scan-stats',
         side: 'bottom',
         title: 'Who is here',
-        body: 'Tap an attendance count to see the names. In Not checked in, you can filter to campers who have checked in at camp.',
+        body: 'Tap a count to see the names. Use Undo check-in on the Checked in list to correct a mistake. Arrived at camp shows everyone who has arrived.',
       },
       {
         element: 'scan-manual',

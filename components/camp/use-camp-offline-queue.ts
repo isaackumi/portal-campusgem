@@ -168,6 +168,16 @@ export function dismissFailedCampCheckIns() {
   write(read().filter((q) => q.status !== 'failed'))
 }
 
+export function removeQueuedCampCheckIn(clientUuid: string, serverUndone = false) {
+  if (syncing && !serverUndone) throw new Error('Check-ins are syncing. Try again in a moment.')
+  const queue = read()
+  if (queue.some((item) => item.client_uuid === clientUuid)) {
+    write(queue.filter((item) => item.client_uuid !== clientUuid))
+  } else if (!serverUndone) {
+    throw new Error('This saved check-in changed. Close this confirmation and try again.')
+  }
+}
+
 /**
  * Queue state for the page, plus automatic retries (on `online` and every 30s) when
  * `autoSync` is set. Mount it with autoSync once per page.

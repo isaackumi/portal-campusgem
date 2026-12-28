@@ -1,4 +1,4 @@
-import type { CampCheckInAttendance, CampRegistration, CampSessionAttendance } from '@/lib/types'
+import type { CampCheckInAttendance, CampCheckInCorrection, CampRegistration, CampSessionAttendance } from '@/lib/types'
 import { campRegistrationDisplayName } from './manual-check-in-search'
 import type { QueuedCampCheckIn } from './offline-checkin-queue'
 
@@ -28,19 +28,29 @@ export function buildCampCheckInRoster(
   const missing: CampRegistration[] = []
   const missingCheckedInAtCamp: CampRegistration[] = []
   const never: CampRegistration[] = []
+  const arrived: CampRegistration[] = []
+  const arrivedIds = new Set<string>()
   for (const registration of active) {
     const attended = attendedIds.has(registration.id)
+    const isArrived = attended || registration.status === 'checked_in'
+    if (isArrived) {
+      arrived.push(registration)
+      arrivedIds.add(registration.id)
+    }
     if (sessionCheckedInIds.has(registration.id)) {
       present.push(registration)
     } else {
       missing.push(registration)
-      if (attended || registration.status === 'checked_in') missingCheckedInAtCamp.push(registration)
+      if (isArrived) missingCheckedInAtCamp.push(registration)
     }
     if (!attended) never.push(registration)
   }
 
   return {
     activeCount: active.length,
+    arrived,
+    arrivedIds,
+    attendedIds,
     present,
     sessionCheckedInIds,
     queuedIds,
@@ -60,6 +70,10 @@ export function applyCampCheckIns(
   const sessionRows = confirmed.filter((row) => row.activity_id === activityId)
   const updatedIds = new Set(sessionRows.map((row) => row.registration_id))
   return {
+    session_attendance_ids: {
+      ...snapshot.session_attendance_ids,
+      ...Object.fromEntries(sessionRows.map((row) => [row.registration_id, row.id])),
+    },
     attended_registration_ids: Array.from(new Set([
       ...snapshot.attended_registration_ids,
       ...confirmed.map((row) => row.registration_id),
@@ -69,5 +83,32 @@ export function applyCampCheckIns(
       ...sessionRows,
       ...snapshot.recent.filter((row) => !updatedIds.has(row.registration_id)),
     ].sort((a, b) => b.checked_in_at.localeCompare(a.checked_in_at)).slice(0, 12),
+  }
+}
+
+export function applyCampCheckInUndo(
+  snapshot: CampCheckInAttendance,
+  registrationId: string,
+  checkIn: Extract<CampCheckInCorrection, { kind: 'session' }>,
+  hasSessionAttendance: boolean,
+  displayedActivityId: string
+): CampCheckInAttendance {
+  const selected = displayedActivityId === checkIn.activity_id
+  const displayedAttendanceId = snapshot.session_attendance_ids?.[registrationId]
+  if (selected && displayedAttendanceId && displayedAttendanceId !== checkIn.attendance_id) return snapshot
+
+  const attendedElsewhere = !selected && snapshot.session_registration_ids.includes(registrationId)
+  const attended_registration_ids = hasSessionAttendance || attendedElsewhere
+    ? Array.from(new Set([...snapshot.attended_registration_ids, registrationId]))
+    : snapshot.attended_registration_ids.filter((id) => id !== registrationId)
+  if (!selected) return { ...snapshot, attended_registration_ids }
+
+  const session_attendance_ids = { ...snapshot.session_attendance_ids }
+  delete session_attendance_ids[registrationId]
+  return {
+    session_attendance_ids,
+    session_registration_ids: snapshot.session_registration_ids.filter((id) => id !== registrationId),
+    attended_registration_ids,
+    recent: snapshot.recent.filter((row) => row.registration_id !== registrationId),
   }
 }

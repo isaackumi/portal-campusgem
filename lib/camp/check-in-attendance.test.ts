@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import type { CampCheckInAttendance, CampRegistration, CampSessionAttendance } from '@/lib/types'
-import { applyCampCheckIns, buildCampCheckInRoster } from './check-in-attendance'
+import { applyCampCheckIns, applyCampCheckInUndo, buildCampCheckInRoster } from './check-in-attendance'
 import type { QueuedCampCheckIn } from './offline-checkin-queue'
 
 const snapshot: CampCheckInAttendance = {
   session_registration_ids: ['present'],
+  session_attendance_ids: { present: 'attendance-one' },
   attended_registration_ids: ['present', 'prior'],
   recent: [],
 }
@@ -49,6 +50,7 @@ describe('camp check-in follow-up', () => {
     )
 
     expect(roster.present.map((row) => row.id)).toEqual(['present'])
+    expect(roster.arrived.map((row) => row.id)).toEqual(['arrival-only', 'present', 'prior'])
     expect(roster.missing.map((row) => row.id)).toEqual(['arrival-only', 'new', 'prior'])
     expect(roster.missingCheckedInAtCamp.map((row) => row.id)).toEqual(['arrival-only', 'prior'])
     expect(roster.never.map((row) => row.id)).toEqual(['arrival-only', 'new'])
@@ -89,6 +91,19 @@ describe('camp check-in follow-up', () => {
     expect(otherSession.recent).toEqual([])
     const sameSession = applyCampCheckIns(snapshot, [checkIn], 'another-session')
     expect(sameSession.session_registration_ids).toContain('arrival-only')
+    expect(sameSession.session_attendance_ids?.['arrival-only']).toBe('new-attendance')
     expect(sameSession.recent).toEqual([checkIn])
+  })
+
+  it('undoes the selected check-in and keeps a camper’s other session attendance', () => {
+    const correction = { kind: 'session', activity_id: 'current-session', attendance_id: 'attendance-one' } as const
+    const undone = applyCampCheckInUndo(snapshot, 'present', correction, true, 'current-session')
+
+    expect(undone.session_registration_ids).toEqual([])
+    expect(undone.session_attendance_ids).toEqual({})
+    expect(undone.attended_registration_ids).toContain('present')
+    expect(applyCampCheckInUndo(snapshot, 'present', correction, false, 'current-session').attended_registration_ids).toEqual(['prior'])
+    const replaced = { ...snapshot, session_attendance_ids: { present: 'newer' } }
+    expect(applyCampCheckInUndo(replaced, 'present', correction, false, 'current-session')).toBe(replaced)
   })
 })

@@ -1,7 +1,7 @@
 'use client'
 
 import { useDeferredValue, useId, useMemo, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, UserCheck } from 'lucide-react'
 import type { CampActivity, CampRegistration, CampYear } from '@/lib/types'
 import type { buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
 import { campRegistrationDisplayName } from '@/lib/camp/manual-check-in-search'
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import type { CampCheckInUndoHandler } from '@/components/camp/camp-check-in-undo-dialog'
 
 const PAGE_SIZE = 40
 const VIEWS = [
@@ -28,7 +29,8 @@ const VIEWS = [
     color: 'text-amber-700 dark:text-amber-300', empty: 'Everyone registered has attended a session.',
   },
 ] as const
-type RosterView = typeof VIEWS[number]['id']
+const ARRIVALS = { id: 'arrived', title: 'Arrived at camp', empty: 'No arrivals recorded yet.' } as const
+type RosterView = typeof VIEWS[number]['id'] | typeof ARRIVALS.id
 
 export function CampCheckInRoster({
   roster,
@@ -36,17 +38,25 @@ export function CampCheckInRoster({
   session,
   sessionLabel,
   attendanceUnavailable,
+  onUndoSession,
+  onUndoArrival,
 }: {
   roster: ReturnType<typeof buildCampCheckInRoster>
   year: Pick<CampYear, 'id' | 'year'>
   session?: Pick<CampActivity, 'id' | 'date'>
   sessionLabel: string
   attendanceUnavailable?: string
+  onUndoSession: CampCheckInUndoHandler
+  onUndoArrival: CampCheckInUndoHandler
 }) {
   const [open, setOpen] = useState<RosterView | null>(null)
   const panelId = useId()
-  const view = VIEWS.find((item) => item.id === open)
+  const view = open === 'arrived' ? ARRIVALS : VIEWS.find((item) => item.id === open)
   const sessionUnavailable = session ? attendanceUnavailable : 'Select a session.'
+  const sessionView = open === 'present' || open === 'missing'
+  const sessionDescription = session ? `${sessionLabel} · ${session.date}` : 'Selected session'
+  const description = sessionView ? sessionDescription : open === 'never' ? `All sessions in ${year.year}` : `Camp ${year.year}`
+  const unavailable = sessionView ? sessionUnavailable : open === 'never' ? attendanceUnavailable : undefined
 
   return (
     <div>
@@ -64,6 +74,7 @@ export function CampCheckInRoster({
           return (
             <button
               key={item.id}
+              id={item.id === 'present' ? 'camp-present-roster-control' : undefined}
               type="button"
               aria-label={`${item.title}, ${countLabel}`}
               aria-expanded={expanded}
@@ -84,17 +95,36 @@ export function CampCheckInRoster({
         })}
       </div>
 
+      <Button
+        id="camp-arrival-roster-control"
+        type="button"
+        variant="outline"
+        aria-expanded={open === 'arrived'}
+        aria-controls={panelId}
+        className={cn('mt-2 flex h-11 w-full gap-2', open === 'arrived' && 'border-primary bg-muted/60')}
+        onClick={() => setOpen((current) => current === 'arrived' ? null : 'arrived')}
+      >
+        <UserCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden />
+        <span className="mr-auto">Arrived at camp</span>
+        <span className="tabular-nums">{roster.arrived.length} / {roster.activeCount}</span>
+        <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground', open === 'arrived' && 'rotate-180')} aria-hidden />
+      </Button>
+
       <div id={panelId} hidden={!view} className="mt-2">
         {view ? (
           <RosterList
-            key={`${year.id}/${view.id}/${view.id === 'never' ? '' : session?.id ?? ''}`}
+            key={`${year.id}/${view.id}/${sessionView ? session?.id ?? '' : ''}`}
             title={view.title}
-            description={view.id === 'never' ? `All sessions in ${year.year}` : session ? `${sessionLabel} · ${session.date}` : 'Selected session'}
-            unavailable={view.id === 'never' ? attendanceUnavailable : sessionUnavailable}
+            description={description}
+            unavailable={unavailable}
             empty={roster.activeCount ? view.empty : 'No active registrations.'}
             registrations={roster[view.id]}
             checkedInAtCamp={view.id === 'missing' ? roster.missingCheckedInAtCamp : undefined}
-            pendingIds={view.id === 'present' ? roster.queuedIds : undefined}
+            pendingIds={view.id === 'present' || view.id === 'arrived' ? roster.queuedIds : undefined}
+            arrivals={view.id === 'missing' || view.id === 'never' ? roster.arrivedIds : undefined}
+            onUndo={view.id === 'present' ? onUndoSession : view.id === 'arrived' ? onUndoArrival : undefined}
+            undoLabel={view.id === 'arrived' ? 'Undo arrival' : 'Undo check-in'}
+            undoBlockedIds={view.id === 'arrived' ? roster.attendedIds : undefined}
           />
         ) : null}
       </div>
@@ -110,6 +140,10 @@ function RosterList({
   registrations,
   checkedInAtCamp,
   pendingIds,
+  arrivals,
+  onUndo,
+  undoLabel,
+  undoBlockedIds,
 }: {
   title: string
   description: string
@@ -118,6 +152,10 @@ function RosterList({
   registrations: CampRegistration[]
   checkedInAtCamp?: CampRegistration[]
   pendingIds?: ReadonlySet<string>
+  arrivals?: ReadonlySet<string>
+  onUndo?: CampCheckInUndoHandler
+  undoLabel: string
+  undoBlockedIds?: ReadonlySet<string>
 }) {
   const titleId = useId()
   const [search, setSearch] = useState('')
@@ -185,16 +223,31 @@ function RosterList({
                 {results.slice(start, end).map((reg) => {
                   const name = campRegistrationDisplayName(reg)
                   return (
-                    <li key={reg.id} className="flex min-h-11 items-center gap-2 py-2">
-                      <div className="min-w-0 flex-1">
+                    <li key={reg.id} className="flex min-h-11 flex-wrap items-center gap-2 py-2">
+                      <div className="min-w-[8rem] flex-1">
                         <p className="break-words text-sm font-medium">{name}</p>
                         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                           {reg.role}
                           {reg.phone ? <PhoneLink phone={reg.phone} whatsapp={reg.whatsapp} name={name} /> : null}
                           {pendingIds?.has(reg.id) ? <Badge variant="warning">Pending sync</Badge> : null}
+                          {arrivals?.has(reg.id) ? <Badge variant="success">Arrived at camp</Badge> : null}
                         </div>
                       </div>
-                      <QuickContactButtons phone={reg.phone} whatsapp={reg.whatsapp} name={name} />
+                      <div className="ml-auto flex items-center gap-2">
+                        <QuickContactButtons phone={reg.phone} whatsapp={reg.whatsapp} name={name} />
+                        {onUndo && !undoBlockedIds?.has(reg.id) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="min-h-11"
+                            aria-label={`${undoLabel} for ${name}`}
+                            onClick={(event) => onUndo(reg, event.currentTarget)}
+                          >
+                            {undoLabel}
+                          </Button>
+                        ) : null}
+                      </div>
                     </li>
                   )
                 })}

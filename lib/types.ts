@@ -1152,9 +1152,14 @@ export interface CampSessionAttendance {
 
 export interface CampCheckInAttendance {
   session_registration_ids: string[]
+  session_attendance_ids?: Record<string, string>
   attended_registration_ids: string[]
   recent: CampSessionAttendance[]
 }
+
+export type CampCheckInCorrection =
+  | { kind: 'arrival'; updated_at: number }
+  | { kind: 'session'; activity_id: string; attendance_id: string }
 
 export type ChurchFormStatus = 'draft' | 'published' | 'closed'
 

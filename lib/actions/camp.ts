@@ -7,9 +7,11 @@ import {
   CampRegistration,
   CampInteraction,
   CampCommunication,
+  type CampCheckInCorrection,
 } from '@/lib/types'
 import { isValidPhone } from '@/lib/phone'
 import { revalidatePath } from 'next/cache'
+import { ConvexError } from 'convex/values'
 import {
   getRegistrationConfirmationSmsTemplate,
   getRoomAllocationSmsTemplate,
@@ -1647,6 +1649,38 @@ export async function recordCampSessionCheckIn(args: {
       data: null,
       error: error instanceof Error ? error.message : 'Session check-in failed',
     }
+  }
+}
+
+export async function undoCampCheckIn(args: {
+  camp_year_id: string
+  registration_id: string
+  check_in: CampCheckInCorrection
+}): Promise<{
+  data: { registration: CampRegistration; has_session_attendance: boolean } | null
+  error: string | null
+}> {
+  const user = await guard('camp.manage')
+  if (!user) throw new Error('Sign in to undo a check-in.')
+  requireConvexEnv()
+  try {
+    const { undoCampCheckInInConvex } = await import('@/lib/convex/camp-bridge')
+    const result = await undoCampCheckInInConvex({ ...args, performed_by: user.id })
+    if (result.changed) {
+      revalidatePath('/admin/camp-meeting/registrations')
+      revalidatePath(`/admin/camp-meeting/registrations/${args.registration_id}`)
+      const session = args.check_in.kind === 'session'
+      await logActivity({
+        category: 'camp',
+        action: session ? 'camp.session_check_in_undo' : 'camp.arrival_undo',
+        summary: session ? 'Undid a camp session check-in' : 'Undid a camp arrival',
+        target: { type: 'camp_registration', id: args.registration_id, label: labelOf(result.registration) },
+        actor: { id: user.id, name: user.full_name },
+      })
+    }
+    return { data: result, error: null }
+  } catch (error) {
+    return { data: null, error: error instanceof ConvexError && typeof error.data === 'string' ? error.data : 'Could not undo the check-in.' }
   }
 }
 

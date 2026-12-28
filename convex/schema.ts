@@ -417,6 +417,8 @@ export default defineSchema({
     role: v.string(),
     is_new_registrant: v.boolean(),
     status: v.union(v.literal('registered'), v.literal('checked_in'), v.literal('cancelled')),
+    /** The current arrival status was first set by session attendance. */
+    arrived_from_session: v.optional(v.literal(true)),
     assigned_to: v.optional(v.string()),
     follow_up_status: v.optional(
       v.union(v.literal('pending'), v.literal('in_progress'), v.literal('completed'))
@@ -477,10 +479,13 @@ export default defineSchema({
      * this person (so the call's length is known), and whether the person answered by link. */
     outcome: v.optional(v.string()),
     session_id: v.optional(v.string()),
+    reversed_attendance_id: v.optional(v.id('camp_session_attendances')),
     started_at: v.optional(v.number()),
     via_link: v.optional(v.boolean()),
     updated_at: v.number(),
-  }).index('by_registration', ['registration_id']),
+  })
+    .index('by_registration', ['registration_id'])
+    .index('by_registration_session', ['registration_id', 'session_id']),
 
   camp_activities: defineTable({
     camp_year_id: v.string(),

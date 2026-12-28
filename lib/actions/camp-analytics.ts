@@ -6,7 +6,7 @@ import {
   type CampAnalyticsReport,
 } from '@/lib/camp/analytics'
 import type { CampRegistration, CampYear } from '@/lib/types'
-import type { CampAnalyticsSession, CampCheckInAnalytics, CampCheckInScope } from '@/lib/camp/check-in-analytics'
+import type { CampAnalyticsCamperCheckIn, CampAnalyticsSession, CampCheckInAnalytics, CampCheckInScope } from '@/lib/camp/check-in-analytics'
 
 function requireConvexEnv(): void {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
@@ -14,17 +14,32 @@ function requireConvexEnv(): void {
   }
 }
 
-export async function getCampCheckInAnalytics(scope: CampCheckInScope): Promise<{
+export async function getCampCheckInAnalytics(scope: CampCheckInScope, includePeople = false): Promise<{
   data: { choices: CampAnalyticsSession[]; report: CampCheckInAnalytics } | null
   error: string | null
 }> {
   await guard('camp.manage')
   try {
     const { fetchCampCheckInAnalyticsFromConvex } = await import('@/lib/convex/camp-bridge')
-    return { data: await fetchCampCheckInAnalyticsFromConvex(scope), error: null }
+    return { data: await fetchCampCheckInAnalyticsFromConvex(scope, includePeople), error: null }
   } catch (error) {
     console.error('Camp check-in analytics failed', error)
     return { data: null, error: 'Could not load check-in analytics. Try a shorter date range or refresh.' }
+  }
+}
+
+export async function getCampCheckInCamperHistory(yearId: string, registrationId: string): Promise<{
+  data: CampAnalyticsCamperCheckIn[] | null
+  error: string | null
+}> {
+  await guard('camp.manage')
+  try {
+    const { fetchCampCheckInCamperHistoryFromConvex } = await import('@/lib/convex/camp-bridge')
+    const data = await fetchCampCheckInCamperHistoryFromConvex(yearId, registrationId)
+    return { data, error: data ? null : 'This camper is unavailable for the selected camp year.' }
+  } catch (error) {
+    console.error('Camp camper check-in history failed', error)
+    return { data: null, error: 'Could not load this camper’s check-in history.' }
   }
 }
 

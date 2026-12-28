@@ -6,7 +6,7 @@ import { checkInError } from '@/convex/lib/states/campRegistration'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { CameraQrScanner } from '@/components/camera-qr-scanner'
-import { ensureDailyCampSessionsAction } from '@/lib/actions/camp'
+import { ensureDailyCampSessionsAction, undoCampCheckIn } from '@/lib/actions/camp'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -49,11 +49,12 @@ import {
   todayIsoDate,
 } from '@/lib/camp/daily-sessions'
 import { formatRelativeWhen } from '@/lib/camp/relative-time'
-import { recordCampCheckInOrQueue, useCampOfflineQueue } from '@/components/camp/use-camp-offline-queue'
+import { recordCampCheckInOrQueue, removeQueuedCampCheckIn, useCampOfflineQueue } from '@/components/camp/use-camp-offline-queue'
 import { loadCampDeskSnapshot, saveCampDeskSnapshot, type CampDeskSnapshot } from '@/lib/camp/offline-lookup-cache'
-import { applyCampCheckIns, buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
+import { applyCampCheckIns, applyCampCheckInUndo, buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
 import { useSingleFlight } from '@/lib/hooks/use-single-flight'
 import { CampCheckInRoster } from '@/components/camp/camp-check-in-roster'
+import { CampCheckInUndoDialog, type CampCheckInUndoTarget } from '@/components/camp/camp-check-in-undo-dialog'
 import { CampSessionTimeEditor } from '@/components/camp/camp-session-time-editor'
 import { sortCampActivities } from '@/lib/camp/activity-display'
 
@@ -108,6 +109,8 @@ export default function CampScannerPage() {
   const [showMoreTools, setShowMoreTools] = useState(false)
   const [moreTool, setMoreTool] = useState<'code' | 'qr' | 'arrival'>('code')
   const [clock, setClock] = useState(() => new Date())
+  const [undoTarget, setUndoTarget] = useState<CampCheckInUndoTarget | null>(null)
+  const undoTrigger = useRef<HTMLButtonElement | null>(null)
   const [scanResult, setScanResult] = useState<{
     success: boolean
     message: string
@@ -432,6 +435,76 @@ export default function CampScannerPage() {
   const sessionLabel = selectedPeriod
     ? CAMP_DAILY_SESSION_META[selectedPeriod].label
     : selectedActivity?.title ?? 'Session'
+
+  function requestSessionUndo(registration: CampRegistration, trigger: HTMLButtonElement) {
+    if (!selectedActivity) return
+    const attendanceId = attendanceQuery.data?.session_attendance_ids?.[registration.id]
+    const queued = offline.pending.find((item) =>
+      item.activity_id === selectedActivity.id && item.registration_id === registration.id
+    )
+    if (!attendanceId && !queued) {
+      toast({ variant: 'destructive', title: 'Check-in details are unavailable', description: 'Refresh the hub and try again.' })
+      return
+    }
+    undoTrigger.current = trigger
+    setUndoTarget({
+      registration,
+      sessionLabel,
+      sessionDate: selectedActivity.date,
+      queuedId: queued?.client_uuid,
+      checkIn: attendanceId ? { kind: 'session', activity_id: selectedActivity.id, attendance_id: attendanceId } : { kind: 'pending' },
+    })
+  }
+
+  function requestArrivalUndo(registration: CampRegistration, trigger: HTMLButtonElement) {
+    undoTrigger.current = trigger
+    setUndoTarget({ registration, checkIn: { kind: 'arrival', updated_at: Date.parse(registration.updated_at) } })
+  }
+
+  async function confirmUndo(target: CampCheckInUndoTarget) {
+    const { checkIn, registration, queuedId } = target
+    if (checkIn.kind === 'pending') {
+      if (!queuedId) throw new Error('This saved check-in is unavailable.')
+      removeQueuedCampCheckIn(queuedId)
+      toast({ title: 'Saved check-in discarded' })
+      return
+    }
+    if (!offline.online) throw new Error('Reconnect to undo a synced check-in.')
+    const { data, error } = await undoCampCheckIn({
+      camp_year_id: registration.camp_year_id,
+      registration_id: registration.id,
+      check_in: checkIn,
+    })
+    if (!data) {
+      refreshCheckInData()
+      throw new Error(error ?? 'Could not undo the check-in.')
+    }
+
+    const deskKey = ['camp-check-in', 'desk', user?.id]
+    const attendanceKey = ['camp-check-in', 'attendance', user?.id, registration.camp_year_id]
+    await Promise.all([queryClient.cancelQueries({ queryKey: deskKey }), queryClient.cancelQueries({ queryKey: attendanceKey })])
+    queryClient.setQueryData<DeskData>(deskKey, (cached) => {
+      if (!cached || cached.campYear?.id !== registration.camp_year_id) return cached
+      return {
+        ...cached,
+        registrations: cached.registrations.map((reg) =>
+          reg.id === registration.id && reg.updated_at <= data.registration.updated_at ? data.registration : reg
+        ),
+      }
+    })
+    if (checkIn.kind === 'session') {
+      if (queuedId) removeQueuedCampCheckIn(queuedId, true)
+      for (const [key, snapshot] of queryClient.getQueriesData<CampCheckInAttendance>({ queryKey: attendanceKey })) {
+        if (!snapshot) continue
+        queryClient.setQueryData(key, applyCampCheckInUndo(snapshot, registration.id, checkIn, data.has_session_attendance, String(key[4] ?? '')))
+      }
+      void queryClient.invalidateQueries({ queryKey: ['camp-check-in-analytics'] })
+    }
+    void queryClient.invalidateQueries({ queryKey: attendanceKey })
+    void queryClient.invalidateQueries({ queryKey: deskKey })
+    toast({ title: checkIn.kind === 'session' ? 'Session check-in undone' : 'Camp arrival undone' })
+  }
+
   const outsideUsualHours = periodOverride != null && selectedPeriod != null && selectedPeriod !== suggestedPeriod
   const attendanceUnavailable = attendanceQuery.data
     ? undefined
@@ -716,6 +789,8 @@ export default function CampScannerPage() {
           session={selectedActivity}
           sessionLabel={sessionLabel}
           attendanceUnavailable={attendanceUnavailable}
+          onUndoSession={requestSessionUndo}
+          onUndoArrival={requestArrivalUndo}
         />
 
         {selectedActivity ? (
@@ -730,6 +805,8 @@ export default function CampScannerPage() {
               checkInMethod="manual"
               sessionLabel={sessionLabel}
               savedOfflineIds={queuedIds}
+              arrivedIds={roster.arrivedIds}
+              onUndoCheckIn={requestSessionUndo}
               onCheckInComplete={(confirmed) => void refreshAttendance(confirmed)}
             />
           </div>
@@ -778,6 +855,7 @@ export default function CampScannerPage() {
                   registrations={registrations}
                   activityId={selectedActivityId}
                   sessionCheckedInIds={sessionCheckedInIds}
+                  arrivedIds={roster.arrivedIds}
                   performedByUserId={user?.id}
                   onCheckInComplete={(confirmed) => void refreshAttendance(confirmed)}
                 />
@@ -827,6 +905,7 @@ export default function CampScannerPage() {
                                 {scanResult.data.full_name ||
                                   `${scanResult.data.first_name} ${scanResult.data.last_name}`}
                               </p>
+                              {roster.arrivedIds.has(scanResult.data.id) ? <Badge variant="success">Arrived at camp</Badge> : null}
                               {scanResult.data.phone ? (
                                 <PhoneLink
                                   phone={scanResult.data.phone}
@@ -858,10 +937,27 @@ export default function CampScannerPage() {
                 registrations={registrations}
                 performedByUserId={user?.id}
                 checkInMethod="arrival"
+                arrivedIds={roster.arrivedIds}
+                attendedIds={roster.attendedIds}
+                onUndoCheckIn={requestArrivalUndo}
                 onCheckInComplete={() => void refetchDesk()}
               />
             ) : null}
           </div>
+        ) : null}
+
+        {undoTarget ? (
+          <CampCheckInUndoDialog
+            target={undoTarget}
+            onClose={() => setUndoTarget(null)}
+            onConfirm={() => confirmUndo(undoTarget)}
+            restoreFocus={() => {
+              const trigger = undoTrigger.current
+              if (trigger?.isConnected && !trigger.disabled) trigger.focus()
+              else document.getElementById(undoTarget.checkIn.kind === 'arrival'
+                ? 'camp-arrival-roster-control' : 'camp-present-roster-control')?.focus()
+            }}
+          />
         ) : null}
 
         <Card>

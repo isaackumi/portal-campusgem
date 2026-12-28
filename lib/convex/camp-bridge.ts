@@ -7,6 +7,7 @@ import type { Id } from '@/convex/_generated/dataModel'
 import type {
   AppUser,
   CampCheckInAttendance,
+  CampCheckInCorrection,
   CampCommunication,
   CampInteraction,
   CampRegistration,
@@ -894,6 +895,28 @@ export async function fetchCampSessionAttendancesForActivityFromConvex(
     .filter((a): a is import('@/lib/types').CampSessionAttendance => a != null)
 }
 
+export async function undoCampCheckInInConvex(args: {
+  camp_year_id: string
+  registration_id: string
+  performed_by: string
+  check_in: CampCheckInCorrection
+}) {
+  const checkIn = args.check_in
+  const result = await getConvexHttpClient().mutation(api.camp.undoCampCheckInWithSecret, {
+    ...args,
+    secret: requireCampAdminSecret(),
+    registration_id: args.registration_id as Id<'camp_registrations'>,
+    check_in: checkIn.kind === 'arrival' ? checkIn : {
+      kind: 'session',
+      activity_id: checkIn.activity_id as Id<'camp_activities'>,
+      attendance_id: checkIn.attendance_id as Id<'camp_session_attendances'>,
+    },
+  })
+  const registration = convexRegistrationDocToCampRegistration(result.registration)
+  if (!registration) throw new Error('Camper registration not found.')
+  return { ...result, registration }
+}
+
 export async function ensureDailyCampSessionsInConvex(campYearId: string, date: string) {
   return getConvexHttpClient().mutation(api.camp.ensureDailyCampSessionsWithSecret, {
     secret: requireCampAdminSecret(),
@@ -919,10 +942,19 @@ export async function fetchCampCheckInAttendanceFromConvex(
   }
 }
 
-export function fetchCampCheckInAnalyticsFromConvex(scope: CampCheckInScope) {
+export function fetchCampCheckInAnalyticsFromConvex(scope: CampCheckInScope, includePeople: boolean) {
   return getConvexHttpClient().query(api.campAttendanceAnalytics.getWithSecret, {
     ...scope,
     yearId: scope.yearId as Id<'camp_years'>,
+    ...(includePeople ? { includePeople } : {}),
+    secret: requireCampAdminSecret(),
+  })
+}
+
+export function fetchCampCheckInCamperHistoryFromConvex(yearId: string, registrationId: string) {
+  return getConvexHttpClient().query(api.campAttendanceAnalytics.getCamperCheckInsWithSecret, {
+    yearId: yearId as Id<'camp_years'>,
+    registrationId: registrationId as Id<'camp_registrations'>,
     secret: requireCampAdminSecret(),
   })
 }

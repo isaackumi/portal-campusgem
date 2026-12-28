@@ -20,6 +20,7 @@ import { useToast } from '@/hooks/use-toast'
 import { CheckCircle2, Search, UserCheck, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PhoneLink, QuickContactButtons } from '@/components/contact/phone-link'
+import type { CampCheckInUndoHandler } from '@/components/camp/camp-check-in-undo-dialog'
 
 type CampManualCheckInPanelProps = {
   campYearId: string
@@ -35,6 +36,9 @@ type CampManualCheckInPanelProps = {
   sessionLabel?: string
   /** Session check-ins saved on this phone and waiting to sync. */
   savedOfflineIds?: Set<string>
+  arrivedIds?: ReadonlySet<string>
+  onUndoCheckIn?: CampCheckInUndoHandler
+  attendedIds?: ReadonlySet<string>
 }
 
 export function CampManualCheckInPanel({
@@ -49,6 +53,9 @@ export function CampManualCheckInPanel({
   simple = false,
   sessionLabel,
   savedOfflineIds,
+  arrivedIds,
+  onUndoCheckIn,
+  attendedIds,
 }: CampManualCheckInPanelProps) {
   const { toast } = useToast()
   const [query, setQuery] = useState('')
@@ -61,13 +68,11 @@ export function CampManualCheckInPanel({
   )
 
   // Cancelled registrations are never checked in (they must be reinstated first).
-  const pendingResults = results.filter(
-    (r) => r.status !== 'cancelled' && (activityId ? !sessionCheckedInIds?.has(r.id) : r.status !== 'checked_in')
-  )
+  const pendingResults = results.filter((reg) => reg.status !== 'cancelled' && !isCheckedInForContext(reg))
 
   function isCheckedInForContext(reg: CampRegistration): boolean {
     if (activityId) return Boolean(sessionCheckedInIds?.has(reg.id))
-    return reg.status === 'checked_in'
+    return arrivedIds?.has(reg.id) ?? reg.status === 'checked_in'
   }
 
   async function checkInOne(reg: CampRegistration) {
@@ -285,6 +290,9 @@ export function CampManualCheckInPanel({
                 {results.map((reg) => {
                   const name = campRegistrationDisplayName(reg)
                   const checkedIn = isCheckedInForContext(reg)
+                  const arrived = arrivedIds?.has(reg.id) ?? reg.status === 'checked_in'
+                  const cancelled = reg.status === 'cancelled'
+                  const canUndo = checkedIn && !cancelled && (activityId || !attendedIds?.has(reg.id))
                   const guardian =
                     reg.parent_contact?.trim() &&
                     reg.parent_contact.trim() !== 'N/A' &&
@@ -298,35 +306,30 @@ export function CampManualCheckInPanel({
                       key={reg.id}
                       className={cn(
                         'flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between',
-                        checkedIn
+                        arrived
                           ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-400/20 dark:bg-emerald-400/5'
                           : 'border-neutral-200 bg-white dark:border-white/10 dark:bg-neutral-800/60'
                       )}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-start gap-2">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                          <p className="break-words font-semibold text-neutral-900 dark:text-neutral-100">{name}</p>
-                          <Badge variant="outline" className="text-xs">
-                            {reg.role}
-                          </Badge>
-                          {checkedIn && savedOfflineIds?.has(reg.id) ? (
-                            <Badge variant="warning" className="text-xs">
-                              Saved on phone
-                            </Badge>
-                          ) : checkedIn ? (
-                            <Badge variant="success" className="text-xs">
-                              {activityId ? 'In session' : 'Checked in'}
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary" className="text-xs">
-                              Not yet in
-                            </Badge>
-                          )}
-                        </div>
-                        <QuickContactButtons phone={reg.phone || guardian} whatsapp={reg.whatsapp} name={name} />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <p className="break-words font-semibold text-neutral-900 dark:text-neutral-100">{name}</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <Badge variant={cancelled ? 'destructive' : arrived ? 'success' : 'secondary'}>
+                                {cancelled ? 'Cancelled' : arrived ? 'Arrived at camp' : 'No arrival recorded'}
+                              </Badge>
+                              {activityId && !cancelled ? (
+                                <Badge variant={savedOfflineIds?.has(reg.id) ? 'warning' : 'outline'}>
+                                  {savedOfflineIds?.has(reg.id) ? 'Pending sync' : checkedIn ? 'In this session' : 'Not in this session'}
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </div>
+                          <QuickContactButtons phone={reg.phone || guardian} whatsapp={reg.whatsapp} name={name} />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                          {reg.role}
                           {campCode ? (
                             <span className="font-mono font-semibold text-brand-800 dark:text-brand-300">
                               Code: {campCode}
@@ -357,20 +360,28 @@ export function CampManualCheckInPanel({
                             View
                           </Link>
                         </Button>
-                        <Button
-                          size="sm"
-                          className={cn('min-h-11 flex-1 sm:min-h-9 sm:min-w-[7rem] sm:flex-none', simple && 'min-h-12 text-base sm:min-h-12 sm:min-w-[8.5rem]')}
-                          disabled={checkedIn || checkingId === reg.id || bulkChecking}
-                          onClick={() => void checkInOne(reg)}
-                        >
-                          {checkingId === reg.id ? (
-                            <LoadingSpinner className="h-4 w-4" />
-                          ) : checkedIn ? (
-                            'Done'
-                          ) : (
-                            'Check in'
-                          )}
-                        </Button>
+                        {canUndo && onUndoCheckIn ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="min-h-11"
+                            aria-label={`${activityId ? 'Undo check-in' : 'Undo arrival'} for ${name}`}
+                            disabled={Boolean(checkingId) || bulkChecking}
+                            onClick={(event) => onUndoCheckIn(reg, event.currentTarget)}
+                          >
+                            {activityId ? 'Undo check-in' : 'Undo arrival'}
+                          </Button>
+                        ) : !checkedIn && !cancelled ? (
+                          <Button
+                            size="sm"
+                            className={cn('min-h-11 flex-1 sm:min-h-9 sm:min-w-[7rem] sm:flex-none', simple && 'min-h-12 text-base sm:min-h-12 sm:min-w-[8.5rem]')}
+                            disabled={Boolean(checkingId) || bulkChecking}
+                            onClick={() => void checkInOne(reg)}
+                          >
+                            {checkingId === reg.id ? <LoadingSpinner className="h-4 w-4" /> : activityId ? 'Check in' : 'Mark arrived'}
+                          </Button>
+                        ) : null}
                       </div>
                     </li>
                   )

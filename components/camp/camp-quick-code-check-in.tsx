@@ -20,6 +20,7 @@ type Props = {
   registrations: CampRegistration[]
   activityId?: string
   sessionCheckedInIds?: Set<string>
+  arrivedIds?: ReadonlySet<string>
   performedByUserId?: string
   onCheckInComplete?: (attendances: CampSessionAttendance[]) => void
 }
@@ -28,6 +29,7 @@ export function CampQuickCodeCheckIn({
   registrations,
   activityId,
   sessionCheckedInIds,
+  arrivedIds,
   performedByUserId,
   onCheckInComplete,
 }: Props) {
@@ -181,6 +183,7 @@ export function CampQuickCodeCheckIn({
             </div>
             <div className="mt-1 flex flex-wrap gap-2">
               <Badge variant="outline">{lastMatch.role}</Badge>
+              {arrivedIds?.has(lastMatch.id) ? <Badge variant="success">Arrived at camp</Badge> : null}
               {resolveCampCheckInCode(lastMatch) ? (
                 <Badge variant="secondary" className="font-mono">
                   {resolveCampCheckInCode(lastMatch)}
