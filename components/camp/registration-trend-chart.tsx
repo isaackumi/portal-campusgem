@@ -1,7 +1,8 @@
 'use client'
 
 import { useTheme } from 'next-themes'
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts'
+import { ChartContainer } from '@/components/charts/chart-container'
 
 type Point = { day: string; label: string; count: number }
 
@@ -27,8 +28,8 @@ export function RegistrationTrendChart({ data }: { data: Point[] }) {
   const peak = data.reduce((best, p) => (p.count > best.count ? p : best), data[0] ?? { label: '', count: 0, day: '' })
   return (
     <figure className="m-0">
-      <div className="h-48 text-neutral-500 dark:text-neutral-400" aria-hidden>
-        <ResponsiveContainer width="100%" height="100%">
+      <div className="min-w-0 text-neutral-500 dark:text-neutral-400" aria-hidden>
+        <ChartContainer height={192}>
           <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap={2}>
             <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.12} />
             <XAxis
@@ -43,7 +44,7 @@ export function RegistrationTrendChart({ data }: { data: Point[] }) {
             <Tooltip content={<TrendTooltip />} cursor={{ fill: 'currentColor', fillOpacity: 0.06 }} />
             <Bar dataKey="count" radius={[4, 4, 0, 0]} fill={barColor} maxBarSize={22} animationDuration={500} />
           </BarChart>
-        </ResponsiveContainer>
+        </ChartContainer>
       </div>
       <figcaption className="sr-only">
         {total} registrations in the last {data.length} days

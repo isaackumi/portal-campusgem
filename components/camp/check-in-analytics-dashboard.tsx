@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { memo, useDeferredValue, useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts'
 import { Download, RefreshCw } from 'lucide-react'
 import { CampAdminPageHeader } from '@/components/camp/camp-admin-page-header'
@@ -22,6 +22,7 @@ import {
   campAttendancePercent,
   type CampCheckInAnalytics,
   type CampCheckInPeriod,
+  type CampCheckInScope,
 } from '@/lib/camp/check-in-analytics'
 import { CHART_AXIS, CHART_GRID, chartColor, formatCompactNumber } from '@/lib/charts/theme'
 import { downloadCsv, toCsv } from '@/lib/csv'
@@ -32,6 +33,7 @@ const selectClassName = 'h-11 w-full min-w-0 rounded-md border border-input bg-b
 const count = new Intl.NumberFormat('en-GH')
 const day = new Intl.DateTimeFormat('en-GH', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const clock = new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' })
+const SESSIONS_PER_PAGE = 40
 const periodColor: Record<CampCheckInPeriod, string> = {
   dawn: chartColor(4),
   morning: chartColor(0),
@@ -86,6 +88,11 @@ function CheckInTrend({
 function SessionTable({
   sessions, onSelect,
 }: { sessions: CampCheckInAnalytics['sessions']; onSelect: (id: string) => void }) {
+  const [page, setPage] = useState(0)
+  const lastPage = Math.max(0, Math.ceil(sessions.length / SESSIONS_PER_PAGE) - 1)
+  const currentPage = Math.min(page, lastPage)
+  const start = currentPage * SESSIONS_PER_PAGE
+  const end = Math.min(start + SESSIONS_PER_PAGE, sessions.length)
   return (
     <AnalyticsPanel title="Session attendance" description="First and repeat refer to check-ins within the selected dates and session types.">
       {sessions.length ? (
@@ -102,7 +109,7 @@ function SessionTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sessions.map((session) => (
+            {sessions.slice(start, end).map((session) => (
               <TableRow key={session.id}>
                 <TableCell>
                   <button type="button" className="text-left font-semibold hover:underline" onClick={() => onSelect(session.id)}>
@@ -121,9 +128,116 @@ function SessionTable({
           </TableBody>
         </Table>
       ) : <p className="py-2 text-sm text-muted-foreground">No sessions match these filters.</p>}
+      {lastPage > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
+            {count.format(start + 1)}–{count.format(end)} of {count.format(sessions.length)} sessions
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" className="min-h-10" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+              Previous
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="min-h-10" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </AnalyticsPanel>
   )
 }
+
+const CheckInReportView = memo(function CheckInReportView({ year, report, scope, onSelect }: {
+  year: number
+  report: CampCheckInAnalytics
+  scope: CampCheckInScope
+  onSelect: (id: string) => void
+}) {
+  const visiblePeriods = scope.period ? [scope.period] : CAMP_CHECK_IN_PERIODS
+  const peak = report.sessions.reduce<CampCheckInAnalytics['sessions'][number] | null>((largest, row) =>
+    row.present > (largest?.present ?? 0) ? row : largest, null)
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Registered campers" value={count.format(report.registered)} sub={`Camp ${year}`} />
+        <StatCard label="Unique campers present" value={count.format(report.uniqueCampers)} sub={`${percent(campAttendancePercent(report.uniqueCampers, report.registered))} of registrants`} tone="success" />
+        <StatCard label="No check-ins in view" value={count.format(report.registered - report.uniqueCampers)} sub="Registered campers" tone={report.registered > report.uniqueCampers ? 'warning' : 'default'} />
+        <StatCard label="Total check-ins" value={count.format(report.totalCheckIns)} sub={`${report.recordedSessions} of ${report.sessions.length} sessions recorded`} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <CheckInTrend days={report.days} periods={visiblePeriods} />
+        <AnalyticsPanel title="Period comparison" description={peak ? `Peak of ${count.format(peak.present)} check-ins · ${peak.title} on ${dateLabel(peak.date)}` : 'Rate uses sessions with records or marked completed.'}>
+          <Table className="[&_td]:px-2 [&_th]:px-2">
+            <TableHeader><TableRow>
+              <TableHead scope="col">Period</TableHead>
+              <TableHead scope="col" className="text-right">Sessions</TableHead>
+              <TableHead scope="col" className="text-right">Check-ins</TableHead>
+              <TableHead scope="col" className="text-right">Campers</TableHead>
+              <TableHead scope="col" className="whitespace-nowrap text-right">Avg. rate</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {report.periods.filter((item) => visiblePeriods.includes(item.period)).map((item) => (
+                <TableRow key={item.period}>
+                  <TableCell className="font-medium">{CAMP_CHECK_IN_PERIOD_LABELS[item.period]}</TableCell>
+                  <TableCell className="text-right tabular-nums">{item.sessions}</TableCell>
+                  <TableCell className="text-right tabular-nums">{count.format(item.checkIns)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{count.format(item.campers)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{percent(item.rate)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </AnalyticsPanel>
+      </div>
+
+      <SessionTable key={JSON.stringify(scope)} sessions={report.sessions} onSelect={onSelect} />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <AnalyticsPanel title="Attendance frequency" description="How many sessions each registered camper checked in to.">
+          <AnalyticsVerticalBarChart height={240} valueLabel="Campers" animate={false} data={[
+            { name: '0 sessions', value: report.frequency.none },
+            { name: '1 session', value: report.frequency.once },
+            { name: '2–3 sessions', value: report.frequency.twoToThree },
+            { name: '4+ sessions', value: report.frequency.fourPlus },
+          ]} />
+        </AnalyticsPanel>
+        <AnalyticsPanel title="Check-in method" description="Recorded check-ins by the tool staff used to record them.">
+          <AnalyticsHorizontalBarChart height={240} data={report.methods.filter((method) => method.value)} emptyMessage="No check-ins recorded." animate={false} />
+        </AnalyticsPanel>
+        <AnalyticsPanel title="Check-ins by hour" description="Time recorded at check-in, in Ghana time.">
+          <AnalyticsVerticalBarChart height={255} valueLabel="Check-ins" emptyMessage="No check-ins recorded." animate={false} data={
+            report.totalCheckIns
+              ? report.hours.map((value, hour) => ({ name: `${String(hour).padStart(2, '0')}:00`, value }))
+              : []
+          } />
+        </AnalyticsPanel>
+        <AnalyticsPanel title="Attendance by role" description="Unique campers with at least one check-in in the selected view.">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead scope="col">Role</TableHead>
+              <TableHead scope="col" className="text-right">Registered</TableHead>
+              <TableHead scope="col" className="text-right">Present</TableHead>
+              <TableHead scope="col" className="text-right">Rate</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {report.roles.map((role) => (
+                <TableRow key={role.role}>
+                  <TableCell className="font-medium">{role.role}</TableCell>
+                  <TableCell className="text-right tabular-nums">{count.format(role.registered)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{count.format(role.present)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{percent(role.rate)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </AnalyticsPanel>
+      </div>
+      <p className="text-xs text-muted-foreground">Rates use active registrations. Sessions awaiting attendance records show dashes for missing campers and attendance rate.</p>
+    </>
+  )
+})
 
 export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYear[]; error: string | null }) {
   const [yearId, setYearId] = useState(years.find((year) => year.is_active)?.id ?? years[0]?.id ?? '')
@@ -133,32 +247,33 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
   const [sessionId, setSessionId] = useState('')
   const year = years.find((item) => item.id === yearId)
   const invalidDates = Boolean(from && to && from > to)
-  const scope = { yearId, from: from || undefined, to: to || undefined, period: period || undefined, sessionId: sessionId || undefined }
+  const scope: CampCheckInScope = { yearId, from: from || undefined, to: to || undefined, period: period || undefined, sessionId: sessionId || undefined }
   const query = useQuery({
     queryKey: ['camp-check-in-analytics', scope],
     queryFn: async () => {
       const response = await getCampCheckInAnalytics(scope)
       if (!response.data) throw new Error(response.error ?? 'Could not load check-in analytics')
-      return response.data
+      return { ...response.data, scope }
     },
     enabled: Boolean(year) && !invalidDates,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous) => previous?.scope.yearId === yearId ? previous : undefined,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
     refetchInterval: 30_000,
     retry: false,
   })
-  const report = invalidDates || query.isPlaceholderData ? undefined : query.data?.report
-  const choices = query.data?.choices ?? []
-  const visiblePeriods = period ? [period] : CAMP_CHECK_IN_PERIODS
-  const peak = report?.sessions.reduce<CampCheckInAnalytics['sessions'][number] | null>((largest, row) =>
-    row.present > (largest?.present ?? 0) ? row : largest, null)
+  const deferredData = useDeferredValue(query.data)
+  const displayed = !invalidDates && deferredData?.scope.yearId === yearId ? deferredData : undefined
+  const updating = Boolean(displayed && (query.isPlaceholderData || displayed !== query.data))
+  const sessionOptions = useMemo(() => (query.data?.choices ?? []).map((choice) => (
+    <option key={choice.id} value={choice.id}>{dateLabel(choice.date)} · {choice.title}</option>
+  )), [query.data?.choices])
 
   function exportSessions() {
-    if (!report || !year) return
+    if (!displayed || !year || updating) return
     downloadCsv(`camp-${year.year}-check-in-analytics.csv`, toCsv(
       ['Date', 'Start time', 'Session', 'Period', 'Present', 'Missing', 'Attendance rate', 'First in view', 'Repeat in view'],
-      report.sessions.map((row) => [
+      displayed.report.sessions.map((row) => [
         row.date, row.startTime, row.title, CAMP_CHECK_IN_PERIOD_LABELS[row.period], row.present, row.missing,
         row.rate == null ? null : percent(row.rate), row.first, row.repeat,
       ])
@@ -172,7 +287,7 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
           <Button variant="outline" disabled={query.isFetching || invalidDates} onClick={() => void query.refetch()} className="gap-2">
             <RefreshCw className={cn('h-4 w-4', query.isFetching && 'animate-spin')} aria-hidden /> Refresh
           </Button>
-          <Button variant="outline" disabled={!report?.sessions.length} onClick={exportSessions} className="gap-2">
+          <Button variant="outline" disabled={updating || !displayed?.report.sessions.length} onClick={exportSessions} className="gap-2">
             <Download className="h-4 w-4" aria-hidden /> Export sessions
           </Button>
         </>
@@ -213,7 +328,7 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
                 <Label htmlFor="analytics-session">Session</Label>
                 <select id="analytics-session" value={sessionId} className={selectClassName} disabled={invalidDates || query.isPlaceholderData} onChange={(event) => setSessionId(event.target.value)}>
                   <option value="">All sessions</option>
-                  {choices.map((choice) => <option key={choice.id} value={choice.id}>{dateLabel(choice.date)} · {choice.title}</option>)}
+                  {sessionOptions}
                 </select>
               </div>
             </div>
@@ -233,94 +348,23 @@ export function CampCheckInAnalyticsDashboard({ years, error }: { years: CampYea
               ))}
             </div>
             {invalidDates ? <p role="alert" className="text-sm text-destructive">The end date must be on or after the start date.</p> : (
-              <p className="text-xs text-muted-foreground">
-                {from || to ? 'Selected dates' : `All dates in Camp ${year.year}`}
-                {report ? ` · Updated ${clock.format(query.dataUpdatedAt)}` : ''}
+              <p role="status" className="text-xs text-muted-foreground">
+                {updating ? 'Updating report… Showing previous results.' : (
+                  <>
+                    {from || to ? 'Selected dates' : `All dates in Camp ${year.year}`}
+                    {displayed ? ` · Updated ${clock.format(query.dataUpdatedAt)}` : ''}
+                  </>
+                )}
               </p>
             )}
           </section>
 
           {query.isError ? <p role="alert" className="dashboard-panel p-4 text-sm text-destructive">{query.error.message}</p> : null}
-          {!report && !query.isError && !invalidDates ? <div className="flex justify-center py-10"><LoadingSpinner /></div> : null}
-          {report ? (
-            <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Registered campers" value={count.format(report.registered)} sub={`Camp ${year.year}`} />
-                <StatCard label="Unique campers present" value={count.format(report.uniqueCampers)} sub={`${percent(campAttendancePercent(report.uniqueCampers, report.registered))} of registrants`} tone="success" />
-                <StatCard label="No check-ins in view" value={count.format(report.registered - report.uniqueCampers)} sub="Registered campers" tone={report.registered > report.uniqueCampers ? 'warning' : 'default'} />
-                <StatCard label="Total check-ins" value={count.format(report.totalCheckIns)} sub={`${report.recordedSessions} of ${report.sessions.length} sessions recorded`} />
-              </div>
-
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-                <CheckInTrend days={report.days} periods={visiblePeriods} />
-                <AnalyticsPanel title="Period comparison" description={peak ? `Peak of ${count.format(peak.present)} check-ins · ${peak.title} on ${dateLabel(peak.date)}` : 'Rate uses sessions with records or marked completed.'}>
-                  <Table className="[&_td]:px-2 [&_th]:px-2">
-                    <TableHeader><TableRow>
-                      <TableHead scope="col">Period</TableHead>
-                      <TableHead scope="col" className="text-right">Sessions</TableHead>
-                      <TableHead scope="col" className="text-right">Check-ins</TableHead>
-                      <TableHead scope="col" className="text-right">Campers</TableHead>
-                      <TableHead scope="col" className="whitespace-nowrap text-right">Avg. rate</TableHead>
-                    </TableRow></TableHeader>
-                    <TableBody>
-                      {report.periods.filter((item) => visiblePeriods.includes(item.period)).map((item) => (
-                        <TableRow key={item.period}>
-                          <TableCell className="font-medium">{CAMP_CHECK_IN_PERIOD_LABELS[item.period]}</TableCell>
-                          <TableCell className="text-right tabular-nums">{item.sessions}</TableCell>
-                          <TableCell className="text-right tabular-nums">{count.format(item.checkIns)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{count.format(item.campers)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{percent(item.rate)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </AnalyticsPanel>
-              </div>
-
-              <SessionTable sessions={report.sessions} onSelect={(id) => setSessionId(id)} />
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <AnalyticsPanel title="Attendance frequency" description="How many sessions each registered camper checked in to.">
-                  <AnalyticsVerticalBarChart height={240} valueLabel="Campers" animate={false} data={[
-                    { name: '0 sessions', value: report.frequency.none },
-                    { name: '1 session', value: report.frequency.once },
-                    { name: '2–3 sessions', value: report.frequency.twoToThree },
-                    { name: '4+ sessions', value: report.frequency.fourPlus },
-                  ]} />
-                </AnalyticsPanel>
-                <AnalyticsPanel title="Check-in method" description="Recorded check-ins by the tool staff used to record them.">
-                  <AnalyticsHorizontalBarChart height={240} data={report.methods.filter((method) => method.value)} emptyMessage="No check-ins recorded." animate={false} />
-                </AnalyticsPanel>
-                <AnalyticsPanel title="Check-ins by hour" description="Time recorded at check-in, in Ghana time.">
-                  <AnalyticsVerticalBarChart height={255} valueLabel="Check-ins" emptyMessage="No check-ins recorded." animate={false} data={
-                    report.totalCheckIns
-                      ? report.hours.map((value, hour) => ({ name: `${String(hour).padStart(2, '0')}:00`, value }))
-                      : []
-                  } />
-                </AnalyticsPanel>
-                <AnalyticsPanel title="Attendance by role" description="Unique campers with at least one check-in in the selected view.">
-                  <Table>
-                    <TableHeader><TableRow>
-                      <TableHead scope="col">Role</TableHead>
-                      <TableHead scope="col" className="text-right">Registered</TableHead>
-                      <TableHead scope="col" className="text-right">Present</TableHead>
-                      <TableHead scope="col" className="text-right">Rate</TableHead>
-                    </TableRow></TableHeader>
-                    <TableBody>
-                      {report.roles.map((role) => (
-                        <TableRow key={role.role}>
-                          <TableCell className="font-medium">{role.role}</TableCell>
-                          <TableCell className="text-right tabular-nums">{count.format(role.registered)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{count.format(role.present)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{percent(role.rate)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </AnalyticsPanel>
-              </div>
-              <p className="text-xs text-muted-foreground">Rates use active registrations. Sessions awaiting attendance records show dashes for missing campers and attendance rate.</p>
-            </>
+          {!displayed && !query.isError && !invalidDates ? <div className="flex justify-center py-10"><LoadingSpinner /></div> : null}
+          {displayed ? (
+            <fieldset aria-label="Check-in report" aria-busy={updating} disabled={updating} className="min-w-0 space-y-4">
+              <CheckInReportView year={year.year} report={displayed.report} scope={displayed.scope} onSelect={setSessionId} />
+            </fieldset>
           ) : null}
         </div>
       )}

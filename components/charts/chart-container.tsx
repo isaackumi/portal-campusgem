@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement } from 'react'
 import { ResponsiveContainer } from 'recharts'
 import { cn } from '@/lib/utils'
 
@@ -21,14 +21,16 @@ export function ChartContainer({
   emptyMessage = 'No data yet',
   minHeight,
 }: ChartContainerProps) {
+  const chartHeight = Math.max(height, minHeight ?? 0)
+
   if (empty) {
     return (
       <div
         className={cn(
-          'flex items-center justify-center rounded-lg border border-dashed bg-slate-50 text-sm text-muted-foreground',
+          'flex min-w-0 items-center justify-center rounded-lg border border-dashed bg-slate-50 text-sm text-muted-foreground',
           className
         )}
-        style={{ height, minHeight }}
+        style={{ height: chartHeight }}
       >
         {emptyMessage}
       </div>
@@ -36,10 +38,8 @@ export function ChartContainer({
   }
 
   return (
-    <div className={cn('w-full touch-pan-x', className)} style={{ height, minHeight }}>
-      <ResponsiveContainer width="100%" height="100%">
-        {children as ReactElement}
-      </ResponsiveContainer>
-    </div>
+    <ResponsiveContainer width="100%" height={chartHeight} minWidth={0} debounce={80} className={className}>
+      {children}
+    </ResponsiveContainer>
   )
 }
