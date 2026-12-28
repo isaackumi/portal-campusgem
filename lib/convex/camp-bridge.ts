@@ -648,6 +648,21 @@ export async function updateCampActivityInConvex(
   })
 }
 
+export async function updateCampSessionTimesInConvex(input: {
+  camp_year_id: string
+  activity_id: string
+  date: string
+  start_time: string
+  end_time: string
+}) {
+  return await getConvexHttpClient().mutation(api.camp.updateCampSessionTimesWithSecret, {
+    ...input,
+    secret: requireCampAdminSecret(),
+    camp_year_id: input.camp_year_id as Id<'camp_years'>,
+    activity_id: input.activity_id as Id<'camp_activities'>,
+  })
+}
+
 export async function deleteCampActivityInConvex(id: string): Promise<void> {
   const client = getConvexHttpClient()
   await client.mutation(api.camp.deleteCampActivityWithSecret, {

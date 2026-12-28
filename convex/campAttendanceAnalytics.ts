@@ -9,7 +9,7 @@ export const getWithSecret = query({
     yearId: v.id('camp_years'),
     from: v.optional(v.string()),
     to: v.optional(v.string()),
-    period: v.optional(v.union(v.literal('morning'), v.literal('afternoon'), v.literal('evening'), v.literal('custom'))),
+    period: v.optional(v.union(v.literal('dawn'), v.literal('morning'), v.literal('afternoon'), v.literal('evening'), v.literal('custom'))),
     sessionId: v.optional(v.string()),
   },
   handler: async (ctx, { secret, yearId, from, to, period, sessionId }) => {

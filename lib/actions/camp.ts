@@ -1225,7 +1225,7 @@ export async function createCampActivityRecord(activity: Record<string, unknown>
 }
 
 /**
- * Ensure Morning / Afternoon / Evening check-in sessions exist for a camp day.
+ * Ensure the built-in check-in sessions exist for a camp day.
  * Used as attendance evidence for who was present each period.
  */
 export async function ensureDailyCampSessionsAction(input: {
@@ -1279,6 +1279,38 @@ export async function updateCampActivityRecord(
     return {
       data: null,
       error: error instanceof Error ? error.message : 'Failed to update activity',
+    }
+  }
+}
+
+export async function updateCampSessionTimesAction(input: {
+  camp_year_id: string
+  activity_id: string
+  date: string
+  start_time: string
+  end_time: string
+}) {
+  await guard('camp.manage')
+  requireConvexEnv()
+  try {
+    const { mapRawCampActivity } = await import('@/lib/camp/activity-display')
+    const { updateCampSessionTimesInConvex } = await import('@/lib/convex/camp-bridge')
+    const updated = await updateCampSessionTimesInConvex(input)
+    const data = updated && mapRawCampActivity(updated)
+    if (!data) return { data: null, error: 'This session could not be found.' }
+    revalidatePath('/admin/camp-meeting/activities')
+    await logActivity({
+      category: 'camp',
+      action: 'camp.session_times_updated',
+      summary: `Updated times for ${data.title}`,
+      target: { type: 'camp_activity', id: data.id, label: data.title },
+      details: { date: data.date, start_time: data.start_time, end_time: data.end_time },
+    })
+    return { data, error: null }
+  } catch (error: unknown) {
+    return {
+      data: null,
+      error: error instanceof Error ? error.message : 'Could not update session times.',
     }
   }
 }

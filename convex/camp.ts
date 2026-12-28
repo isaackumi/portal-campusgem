@@ -8,7 +8,7 @@ import { allocateCampCheckInCode } from './lib/campCheckInCode'
 import { sealMemberCheckIn } from './lib/rlcCheckInCode'
 import { insertCampRegistrationPublic } from './lib/campRegistrationInsert'
 import { campRegistrationDuplicateStatus } from './lib/campRegistrationDuplicate'
-import { CAMP_DAILY_SESSION_META, CAMP_DAILY_SESSION_PERIODS, matchDailySessionPeriod } from '../lib/camp/daily-sessions'
+import { CAMP_DAILY_SESSION_META, CAMP_DAILY_SESSION_PERIODS, matchDailySessionPeriod, validateCampSessionTimes } from '../lib/camp/daily-sessions'
 import {
   isValidGhanaPhone,
   normalizeGhanaPhone,
@@ -1199,6 +1199,34 @@ export const updateCampActivityWithSecret = mutation({
     assertServerSecret(secret)
     await ctx.db.patch(id, { ...campActivityFields(patch, true), updated_at: Date.now() })
     return await ctx.db.get('camp_activities', id)
+  },
+})
+
+export const updateCampSessionTimesWithSecret = mutation({
+  args: {
+    secret: v.string(),
+    camp_year_id: v.id('camp_years'),
+    activity_id: v.id('camp_activities'),
+    date: v.string(),
+    start_time: v.string(),
+    end_time: v.string(),
+  },
+  handler: async (ctx, { secret, camp_year_id, activity_id, date, start_time, end_time }) => {
+    assertServerSecret(secret)
+    const activity = await ctx.db.get(activity_id)
+    if (!activity || activity.camp_year_id !== String(camp_year_id) || activity.date !== date || activity.status === 'cancelled') {
+      throw new Error('This session is unavailable for the selected camp day.')
+    }
+    const times = validateCampSessionTimes({ start_time, end_time })
+    const metadata = activity.metadata
+    const priorMetadata = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}
+    await ctx.db.patch(activity_id, {
+      ...times,
+      // Keep legacy session identity stable when its time moves away from the defaults.
+      metadata: { ...priorMetadata, daily_period: matchDailySessionPeriod(activity) ?? 'custom' },
+      updated_at: Date.now(),
+    })
+    return await ctx.db.get(activity_id)
   },
 })
 

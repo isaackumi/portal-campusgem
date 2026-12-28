@@ -24,6 +24,7 @@ import {
   BarChart3,
   Sunrise,
   Sun,
+  SunMedium,
   Moon,
   ChevronDown,
   ChevronUp,
@@ -41,6 +42,7 @@ import { findCampRegistrationFromScan } from '@/lib/camp/resolve-registration-fr
 import {
   CAMP_DAILY_SESSION_META,
   CAMP_DAILY_SESSION_PERIODS,
+  campSessionTimeLabel,
   type CampDailySessionPeriod,
   matchDailySessionPeriod,
   suggestDailySessionPeriod,
@@ -52,6 +54,8 @@ import { loadCampDeskSnapshot, saveCampDeskSnapshot, type CampDeskSnapshot } fro
 import { applyCampCheckIns, buildCampCheckInRoster } from '@/lib/camp/check-in-attendance'
 import { useSingleFlight } from '@/lib/hooks/use-single-flight'
 import { CampCheckInFollowUp } from '@/components/camp/camp-check-in-follow-up'
+import { CampSessionTimeEditor } from '@/components/camp/camp-session-time-editor'
+import { sortCampActivities } from '@/lib/camp/activity-display'
 
 interface RecentCheckIn {
   id: string
@@ -60,7 +64,8 @@ interface RecentCheckIn {
 }
 
 const PERIOD_ICONS: Record<CampDailySessionPeriod, typeof Sunrise> = {
-  morning: Sunrise,
+  dawn: Sunrise,
+  morning: SunMedium,
   afternoon: Sun,
   evening: Moon,
 }
@@ -102,7 +107,7 @@ export default function CampScannerPage() {
   const [customActivityId, setCustomActivityId] = useState('')
   const [showMoreTools, setShowMoreTools] = useState(false)
   const [moreTool, setMoreTool] = useState<'code' | 'qr' | 'arrival'>('code')
-  const [suggestedPeriod, setSuggestedPeriod] = useState(suggestDailySessionPeriod)
+  const [clock, setClock] = useState(() => new Date())
   const [scanResult, setScanResult] = useState<{
     success: boolean
     message: string
@@ -204,8 +209,12 @@ export default function CampScannerPage() {
     activity.date === sessionDate && activity.status !== 'cancelled' && !matchDailySessionPeriod(activity)
   ), [activities, sessionDate])
   const customActivity = customSessions.find((activity) => activity.id === customActivityId)
-  const selectedActivity = customActivity ?? dailySessionsForDate.get(periodOverride ?? suggestedPeriod)
-    ?? CAMP_DAILY_SESSION_PERIODS.map((period) => dailySessionsForDate.get(period)).find(Boolean)
+  const suggestedPeriod = suggestDailySessionPeriod(clock, dailySessionsForDate)
+  const preferredDailySession = dailySessionsForDate.get(periodOverride ?? suggestedPeriod)
+  const selectedActivity = customActivity ?? (
+    preferredDailySession?.status !== 'cancelled' ? preferredDailySession : undefined
+  ) ?? CAMP_DAILY_SESSION_PERIODS.map((period) => dailySessionsForDate.get(period))
+    .find((activity) => activity && activity.status !== 'cancelled')
   const selectedActivityId = selectedActivity?.id ?? ''
   const selectedPeriod = selectedActivity ? matchDailySessionPeriod(selectedActivity) : null
   const campYearId = campYear?.id
@@ -261,9 +270,10 @@ export default function CampScannerPage() {
   }, [refetchDesk, refreshAttendance])
 
   function selectPeriod(period: CampDailySessionPeriod) {
-    if (!dailySessionsForDate.has(period)) return
+    const activity = dailySessionsForDate.get(period)
+    if (!activity || activity.status === 'cancelled') return
     setCustomActivityId('')
-    setPeriodOverride(period === suggestedPeriod ? null : period)
+    setPeriodOverride(period)
     if (period !== suggestedPeriod) {
       toast({
         title: `Switched to ${CAMP_DAILY_SESSION_META[period].label}`,
@@ -272,8 +282,22 @@ export default function CampScannerPage() {
     }
   }
 
+  async function sessionTimesSaved(updated: CampActivity) {
+    const queryKey = ['camp-check-in', 'desk', user?.id]
+    await queryClient.cancelQueries({ queryKey, exact: true })
+    queryClient.setQueryData<DeskData>(queryKey, (current) => {
+      if (!current || current.campYear?.id !== updated.camp_year_id) return current
+      return {
+        ...current,
+        activities: sortCampActivities(current.activities.map((activity) => activity.id === updated.id ? updated : activity)),
+      }
+    })
+    void queryClient.invalidateQueries({ queryKey: ['camp-check-in-analytics'] })
+    toast({ title: 'Session times saved' })
+  }
+
   useEffect(() => {
-    const timer = window.setInterval(() => setSuggestedPeriod(suggestDailySessionPeriod()), 30_000)
+    const timer = window.setInterval(() => setClock(new Date()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
 
@@ -585,22 +609,20 @@ export default function CampScannerPage() {
             />
           </div>
 
-          <p className="mb-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Auto: Morning until 12:00 · Afternoon until 17:00 · Evening after 17:00
-          </p>
-
-          <div className="grid grid-cols-3 gap-2">
+          <div role="group" aria-label="Daily sessions" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {CAMP_DAILY_SESSION_PERIODS.map((period) => {
               const meta = CAMP_DAILY_SESSION_META[period]
               const activity = dailySessionsForDate.get(period)
               const Icon = PERIOD_ICONS[period]
               const isSelected = selectedActivityId === activity?.id
               const isSuggested = period === suggestedPeriod
+              const unavailable = !activity || activity.status === 'cancelled'
+              const times = activity ? campSessionTimeLabel(activity) : campSessionTimeLabel(meta)
               return (
                 <button
                   key={period}
                   type="button"
-                  disabled={!activity}
+                  disabled={unavailable}
                   aria-pressed={isSelected}
                   onClick={() => selectPeriod(period)}
                   className={cn(
@@ -610,15 +632,15 @@ export default function CampScannerPage() {
                       : isSuggested
                         ? 'border-emerald-400 bg-emerald-50 dark:border-emerald-400/40 dark:bg-emerald-400/10'
                         : 'border-neutral-200 bg-white dark:border-white/10 dark:bg-neutral-800/60',
-                    !activity && 'opacity-50'
+                    unavailable && 'opacity-50'
                   )}
                 >
                   <Icon className={cn('mb-1 h-4 w-4', isSelected ? 'text-white' : 'text-neutral-700 dark:text-neutral-300')} />
                   <div className={cn('truncate text-sm font-semibold', isSelected ? 'text-white' : 'text-neutral-900 dark:text-neutral-100')}>
                     {meta.label}
                   </div>
-                  <div className={cn('truncate text-xs', isSelected ? 'text-brand-100' : 'text-neutral-500 dark:text-neutral-400')}>
-                    {meta.hint}
+                  <div className={cn('text-xs tabular-nums', isSelected ? 'text-brand-100' : 'text-neutral-500 dark:text-neutral-400')}>
+                    {activity?.status === 'cancelled' ? 'Cancelled' : times || 'Set times'}
                   </div>
                 </button>
               )
@@ -637,28 +659,49 @@ export default function CampScannerPage() {
                 <option value="">Choose a custom session</option>
                 {customSessions.map((activity) => (
                   <option key={activity.id} value={activity.id}>
-                    {activity.title}{activity.start_time ? ` · ${activity.start_time.slice(0, 5)}` : ''}
+                    {[activity.title, campSessionTimeLabel(activity)].filter(Boolean).join(' · ')}
                   </option>
                 ))}
               </select>
             </div>
           ) : null}
 
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 text-sm text-muted-foreground" aria-live="polite">
+              {selectedActivity ? (
+                <>Checking into <strong className="font-semibold text-foreground">{sessionLabel}</strong></>
+              ) : ensuringSessions ? 'Preparing sessions…' : 'Select a session to check in.'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(periodOverride || customActivity) && dailySessionsForDate.size > 0 ? (
+                <Button type="button" size="sm" variant="ghost" className="h-10" onClick={() => {
+                  setPeriodOverride(null)
+                  setCustomActivityId('')
+                  setClock(new Date())
+                }}>
+                  Use suggested session
+                </Button>
+              ) : null}
+              {selectedActivity ? (
+                <CampSessionTimeEditor
+                  key={selectedActivity.id}
+                  activity={selectedActivity}
+                  disabled={!offline.online || !deskQuery.data}
+                  onOpen={() => { if (selectedPeriod) setPeriodOverride(selectedPeriod) }}
+                  onSaved={sessionTimesSaved}
+                />
+              ) : null}
+            </div>
+          </div>
+
           {outsideUsualHours ? (
             <div className="mt-3 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                Clock suggests <strong>{CAMP_DAILY_SESSION_META[suggestedPeriod].label}</strong> now.
-                You overrode to <strong>{sessionLabel}</strong>.
+                The schedule suggests <strong>{CAMP_DAILY_SESSION_META[suggestedPeriod].label}</strong> now.
               </span>
             </div>
-          ) : (
-            <p className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">
-              {selectedActivity ? (
-                <>Checking into <strong>{sessionLabel}</strong>.</>
-              ) : ensuringSessions ? 'Preparing sessions…' : customSessions.length ? 'Choose a custom session.' : 'No sessions for this day.'}
-            </p>
-          )}
+          ) : null}
         </div>
 
         <div className="flex items-center justify-between gap-3">

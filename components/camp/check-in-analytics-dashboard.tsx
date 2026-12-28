@@ -32,7 +32,13 @@ const selectClassName = 'h-11 w-full min-w-0 rounded-md border border-input bg-b
 const count = new Intl.NumberFormat('en-GH')
 const day = new Intl.DateTimeFormat('en-GH', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const clock = new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' })
-const periodColor = Object.fromEntries(CAMP_CHECK_IN_PERIODS.map((period, index) => [period, chartColor(index)]))
+const periodColor: Record<CampCheckInPeriod, string> = {
+  dawn: chartColor(4),
+  morning: chartColor(0),
+  afternoon: chartColor(1),
+  evening: chartColor(2),
+  custom: chartColor(3),
+}
 
 function dateLabel(value: string) {
   const date = new Date(`${value}T12:00:00Z`)

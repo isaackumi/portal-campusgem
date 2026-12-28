@@ -723,7 +723,7 @@ export const TOURS: Tour[] = [
         element: 'scan-session',
         side: 'bottom',
         title: 'Pick the day and session',
-        body: 'Choose the camp day and the session (morning, afternoon or evening) you are checking people in to.',
+        body: 'Choose the camp day and session. Use Edit times to adjust the selected session.',
       },
       {
         element: 'scan-stats',

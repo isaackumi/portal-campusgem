@@ -42,6 +42,16 @@ describe('camp check-in analytics', () => {
     expect(report.frequency).toEqual({ none: 1, once: 1, twoToThree: 1, fourPlus: 0 })
   })
 
+  test('reports Dawn attendance in its own period and day totals', () => {
+    const report = buildCampCheckInAnalytics(
+      [session('dawn', 'dawn', '05:00')],
+      registrations,
+      [checkedIn('dawn', 'a')],
+    )
+    expect(report.periods.find((row) => row.period === 'dawn')).toMatchObject({ sessions: 1, checkIns: 1, campers: 1 })
+    expect(report.days[0]).toEqual({ date, dawn: 1, morning: 0, afternoon: 0, evening: 0, custom: 0 })
+  })
+
   test('distinguishes a completed session with zero check-ins from a scheduled session', () => {
     const report = buildCampCheckInAnalytics(
       [session('afternoon', 'afternoon', '13:00', 'completed'), session('evening', 'evening', '17:00')],

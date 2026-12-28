@@ -4,6 +4,7 @@ export const CAMP_CHECK_IN_PERIODS = [...CAMP_DAILY_SESSION_PERIODS, 'custom'] a
 export type CampCheckInPeriod = typeof CAMP_CHECK_IN_PERIODS[number]
 
 export const CAMP_CHECK_IN_PERIOD_LABELS: Record<CampCheckInPeriod, string> = {
+  dawn: 'Dawn',
   morning: 'Morning',
   afternoon: 'Afternoon',
   evening: 'Evening',
@@ -97,7 +98,7 @@ export function buildCampCheckInAnalytics(
       if (method === 'manual' || method === 'qr' || method === 'code' || method === 'arrival') methods[method]++
       else methods.unspecified++
     }
-    const day = days.get(session.date) ?? { morning: 0, afternoon: 0, evening: 0, custom: 0 }
+    const day = days.get(session.date) ?? { dawn: 0, morning: 0, afternoon: 0, evening: 0, custom: 0 }
     day[session.period] += present.size
     days.set(session.date, day)
     const recorded = records.length > 0 || session.status === 'completed'
